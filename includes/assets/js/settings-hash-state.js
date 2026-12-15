@@ -58,6 +58,7 @@
 	}
 
 	function writeHash( state ) {
+		updateSidebar( state.section );
 		var parts = [];
 		Object.keys( state ).forEach( function ( key ) {
 			if ( state[ key ] !== undefined && state[ key ] !== null && state[ key ] !== '' ) {
@@ -66,6 +67,13 @@
 		} );
 		var hash = parts.length ? '#' + parts.join( '&' ) : window.location.pathname + window.location.search;
 		history.replaceState( null, '', hash );
+	}
+
+	function updateSidebar( section ) {
+		var sidebar = document.querySelector( '.wp-2fa-settings-new .mp-sidebar' );
+		if ( sidebar ) {
+			sidebar.classList.toggle( 'mp-sidebar-show-abilities', section === 'ai-mcp' );
+		}
 	}
 
 	/* ── loading overlay ─────────────────────────────────── */
@@ -179,6 +187,7 @@
 				} );
 				target.style.display = 'block';
 				container.style.display = 'none';
+				updateSidebar( state.section );
 			}
 		}
 

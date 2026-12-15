@@ -119,6 +119,8 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 		 * else's profile could be shown their own seed, or the other way round.
 		 *
 		 * @var array<int, string>
+		 *
+		 * @since 4.3.0
 		 */
 		private static $totp_keys = array();
 
@@ -158,7 +160,7 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 			\add_filter( WP_2FA_PREFIX . 'white_label_default_settings', array( __CLASS__, 'add_whitelabel_settings' ) );
 			\add_action( WP_2FA_PREFIX . 'validate_login_api', array( __CLASS__, 'api_login_validate' ), 10, 3 );
 
-			\add_filter( WP_2FA_PREFIX . 'validate_login_form', array( __CLASS__, 'validate_login_form' ), 10, 3 );
+			\add_filter( WP_2FA_PREFIX . 'validate_login_form', array( __CLASS__, 'validate_login_form' ), 10, 4 );
 
 			\add_action( WP_2FA_PREFIX . 'white_label_wizard_options', array( __CLASS__, 'white_label_option_labels' ) );
 
@@ -486,6 +488,8 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 		 * @param string   $token - The token.
 		 *
 		 * @return bool
+		 *
+		 * @since 4.3.0
 		 */
 		protected static function validate_token( \WP_User $user, string $token ): bool {
 			return self::check_code( $user, $token );
@@ -598,7 +602,8 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 		 * is confirmed.
 		 *
 		 * A user setting TOTP up for the first time gets the key prepared for
-		 * them, as before - nothing is using it yet.
+		 * them. If it is unusable, issue a pending key so setup can recover
+		 * without replacing any stored secret before confirmation.
 		 *
 		 * @param int|\WP_User|null $user - The user, the current one if null.
 		 *
@@ -615,7 +620,10 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 			}
 
 			if ( ! self::is_active_for( $user ) ) {
-				return self::get_totp_key( $user );
+				$key = self::get_totp_key( $user );
+				if ( '' !== $key ) {
+					return $key;
+				}
 			}
 
 			$pending = Authentication::generate_key();
@@ -634,21 +642,12 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 		 * @since 4.2.0
 		 */
 		public static function get_setup_key_decrypted( $user = null ): string {
-			$user = self::resolve_user( $user );
-
-			if ( '' === self::get_pending_key( $user ) && ! self::is_active_for( $user ) ) {
-				// The first-time key, through the path that also upgrades legacy formats.
-				return self::get_totp_decrypted( $user );
-			}
-
 			$key = self::get_setup_key( $user );
 			try {
-				Authentication::decrypt_key_if_needed( $key );
+				return Authentication::decrypt_key_if_needed( $key );
 			} catch ( \Throwable $e ) {
 				return '';
 			}
-
-			return $key;
 		}
 
 		/**
@@ -721,11 +720,13 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 		}
 
 		/**
-		 * The key offered for setup, if there is one and it has not expired.
+		 * The usable key offered for setup, if there is one and it has not expired.
 		 *
 		 * @param \WP_User $user - The user.
 		 *
 		 * @return string The key in stored form, or ''.
+		 *
+		 * @since 4.3.0
 		 */
 		private static function get_pending_key( \WP_User $user ): string {
 			$pending = User_Helper::get_meta( self::PENDING_KEY_META, $user );
@@ -740,7 +741,7 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 				return '';
 			}
 
-			return $pending['key'];
+			return self::is_usable_totp_key( $pending['key'] ) ? $pending['key'] : '';
 		}
 
 		/**
@@ -749,6 +750,8 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 		 * @param \WP_User $user - The user.
 		 *
 		 * @return bool
+		 *
+		 * @since 4.3.0
 		 */
 		private static function is_active_for( \WP_User $user ): bool {
 			return self::METHOD_NAME === User_Helper::get_enabled_method_for_user( $user )
@@ -761,6 +764,8 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 		 * @param int|\WP_User|null $user - The user.
 		 *
 		 * @return \WP_User
+		 *
+		 * @since 4.3.0
 		 */
 		private static function resolve_user( $user ): \WP_User {
 			if ( $user instanceof \WP_User ) {
@@ -813,7 +818,7 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 		/**
 		 * Validates authentication.
 		 *
-		 * @param \WP_User $user - The WP user, if presented.
+		 * @param \WP_User|null $user - The user being authenticated, if supplied.
 		 *
 		 * @return bool Whether the user gave a valid code
 		 *
@@ -839,12 +844,14 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 		 * @param bool     $authenticated Whether authentication has passed.
 		 * @param \WP_User $user          The user being authenticated.
 		 * @param string   $provider      The provider name.
+		 * @param string   $nonce         Verified login challenge nonce.
 		 *
 		 * @return bool
 		 *
 		 * @since 4.0.1
+		 * @since 4.4.0 Continue only the verified login challenge on retry.
 		 */
-		public static function validate_login_form( $authenticated, $user, $provider ) {
+		public static function validate_login_form( $authenticated, $user, $provider, string $nonce = '' ) {
 			if ( self::METHOD_NAME !== $provider ) {
 				return $authenticated;
 			}
@@ -867,15 +874,14 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 				)
 			);
 
-			$current_nonce = isset( $_REQUEST['wp-auth-nonce'] ) ? \sanitize_text_field( \wp_unslash( $_REQUEST['wp-auth-nonce'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			Login::delete_login_nonce( $user->ID, $current_nonce );
-			$login_nonce = Login::create_login_nonce( $user->ID );
+			$login_nonce = Login::retry_login_nonce( $user, $nonce );
 			if ( ! $login_nonce ) {
 				\wp_die( \esc_html__( 'Failed to create a login nonce.', 'wp-2fa' ) );
 			}
 
 			if ( Authentication::check_number_of_attempts( $user ) ) {
-				Login::login_html( $user, $login_nonce['key'], \esc_url_raw( \wp_unslash( $_REQUEST['redirect_to'] ) ), \esc_html__( 'ERROR: Invalid verification code.', 'wp-2fa' ), $provider ); // phpcs:ignore
+				$redirect_to = isset( $_REQUEST['redirect_to'] ) && is_string( $_REQUEST['redirect_to'] ) ? $_REQUEST['redirect_to'] : ''; // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput -- The login challenge is verified and the URL is sanitized below.
+				Login::login_html( $user, $login_nonce['key'], \esc_url_raw( \wp_unslash( $redirect_to ) ), \esc_html__( 'ERROR: Invalid verification code.', 'wp-2fa' ), $provider );
 			} else {
 				// Reached the maximum number of attempts - clear the attempts and redirect the user to the login page.
 				Authentication::clear_login_attempts( $user );
@@ -979,7 +985,13 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 			return self::$totp_keys[ $user_id ];
 		}
 
-		/** Whether a stored seed can be decrypted and used without changing it. */
+		/**
+		 * Whether a stored seed can be decrypted and used without changing it.
+		 *
+		 * @param string $key The stored TOTP seed.
+		 *
+		 * @since 4.3.0
+		 */
 		private static function is_usable_totp_key( string $key ): bool {
 			try {
 				return Authentication::is_valid_key( $key );
@@ -1079,6 +1091,8 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 		 * @param int|\WP_User|null $user - The WP user that must be used.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function remove_user_totp_key( $user = null ) {
 			User_Helper::remove_meta( self::TOTP_META_KEY, $user );
@@ -1092,6 +1106,8 @@ if ( ! class_exists( '\WP2FA\Methods\TOTP' ) ) {
 		 * @param int|\WP_User|null $user - The WP user that must be used.
 		 *
 		 * @return string
+		 *
+		 * @since 4.3.0
 		 */
 		public static function get_user_totp_key( $user = null ) {
 			return User_Helper::get_meta( self::TOTP_META_KEY, $user );

@@ -604,6 +604,8 @@ if ( ! class_exists( '\WP2FA\Admin\Views\First_Time_Wizard_Steps' ) ) {
 			 * Via that, you can change the grace period TTL.
 			 *
 			 * @param bool - Default at this point is true - no method is selected.
+			 *
+			 * @since 4.3.0
 			 */
 			$testing = apply_filters( WP_2FA_PREFIX . 'allow_grace_period_in_seconds', false );
 			if ( $testing ) {
@@ -661,6 +663,8 @@ if ( ! class_exists( '\WP2FA\Admin\Views\First_Time_Wizard_Steps' ) ) {
 					 * Via that, you can change the grace period TTL.
 					 *
 					 * @param bool - Default at this point is true - no method is selected.
+					 *
+					 * @since 4.3.0
 					 */
 					$testing = \apply_filters( WP_2FA_PREFIX . 'allow_grace_period_in_seconds', false );
 					if ( $testing ) {

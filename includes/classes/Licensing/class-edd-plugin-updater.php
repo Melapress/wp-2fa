@@ -36,6 +36,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * The URL of the EDD store API.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		private static string $api_url = '';
 
@@ -43,6 +45,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * Data to send with API calls.
 		 *
 		 * @var array
+		 *
+		 * @since 4.3.0
 		 */
 		private static array $api_data = array();
 
@@ -50,6 +54,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * Path to the plugin file.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		private static string $plugin_file = '';
 
@@ -57,6 +63,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * Plugin slug (directory name).
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		private static string $slug = '';
 
@@ -64,6 +72,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * Whether to override WP's plugin update data.
 		 *
 		 * @var bool
+		 *
+		 * @since 4.3.0
 		 */
 		private static bool $wp_override = false;
 
@@ -71,6 +81,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * Whether to include beta versions in updates.
 		 *
 		 * @var bool
+		 *
+		 * @since 4.3.0
 		 */
 		private static bool $beta = false;
 
@@ -78,6 +90,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * Cache key for failed HTTP requests.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		private static string $failed_request_cache_key = '';
 
@@ -88,6 +102,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * @param array|null $api_data    - Optional data to send with API calls.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function setup( string $api_url, ?array $api_data = null ): void {
 
@@ -118,6 +134,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * Set up WordPress filters to hook into WP's update process.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function init(): void {
 			\add_filter( 'pre_set_site_transient_update_plugins', array( static::class, 'check_update' ) );
@@ -132,6 +150,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * @param mixed $transient_data - Update array built by WordPress.
 		 *
 		 * @return object Modified update array with custom plugin data.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function check_update( $transient_data ) {
 
@@ -161,6 +181,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * Get repo API data from store and save to cache.
 		 *
 		 * @return object|false
+		 *
+		 * @since 4.3.0
 		 */
 		public static function get_repo_api_data() {
 			$version_info = self::get_cached_version_info();
@@ -197,6 +219,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * Gets a limited set of data from the API response for the update_plugins transient.
 		 *
 		 * @return stdClass|false
+		 *
+		 * @since 4.3.0
 		 */
 		private static function get_update_transient_data() {
 			$version_info = self::get_repo_api_data();
@@ -226,6 +250,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * @param object $version_info - Version info object from API.
 		 *
 		 * @return string|null
+		 *
+		 * @since 4.3.0
 		 */
 		private static function get_tested_version( $version_info ) {
 			if ( empty( $version_info->tested ) ) {
@@ -255,6 +281,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * @param array  $plugin - Plugin data array.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function show_update_notification( $file, $plugin ) {
 
@@ -362,6 +390,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * Gets the plugins active in a multisite network.
 		 *
 		 * @return array
+		 *
+		 * @since 4.3.0
 		 */
 		private static function get_active_plugins(): array {
 			$active_plugins         = (array) \get_option( 'active_plugins' );
@@ -378,6 +408,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * @param object $args   - Request arguments.
 		 *
 		 * @return object Modified plugin data.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function plugins_api_filter( $data, $action = '', $args = null ) {
 
@@ -446,6 +478,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * @param mixed $data - Object or array to convert.
 		 *
 		 * @return array
+		 *
+		 * @since 4.3.0
 		 */
 		private static function convert_object_to_array( $data ): array {
 			if ( ! is_array( $data ) && ! is_object( $data ) ) {
@@ -466,6 +500,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * @param string $url  - Request URL.
 		 *
 		 * @return array Modified arguments.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function http_request_args( $args, $url ) {
 			if ( str_contains( $url, 'https://' ) && str_contains( $url, 'edd_action=package_download' ) ) {
@@ -482,6 +518,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * @param array  $data   - Parameters for the API action.
 		 *
 		 * @return false|object|void
+		 *
+		 * @since 4.3.0
 		 */
 		private static function api_request( $action, $data ) {
 			$data = array_merge( self::$api_data, $data );
@@ -505,6 +543,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * Determines if a request has recently failed.
 		 *
 		 * @return bool
+		 *
+		 * @since 4.3.0
 		 */
 		private static function request_recently_failed(): bool {
 			$failed_request_details = \get_option( self::$failed_request_cache_key );
@@ -529,6 +569,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * @see EDD_Plugin_Updater::request_recently_failed
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		private static function log_failed_request(): void {
 			\update_option( self::$failed_request_cache_key, strtotime( '+1 hour' ) );
@@ -538,6 +580,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * If available, show the changelog for sites in a multisite install.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function show_changelog(): void {
 
@@ -572,6 +616,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * Gets the current version information from the remote site.
 		 *
 		 * @return object|false
+		 *
+		 * @since 4.3.0
 		 */
 		private static function get_version_from_remote() {
 			$api_params = array(
@@ -594,6 +640,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 			 * @param array  $api_params  The array of data sent in the request.
 			 * @param array  $api_data    The array of data set up in the class constructor.
 			 * @param string $plugin_file The full path and filename of the file.
+			 *
+			 * @since 4.3.0
 			 */
 			$api_params = \apply_filters( 'edd_sl_plugin_updater_api_params', $api_params, self::$api_data, self::$plugin_file );
 
@@ -643,6 +691,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * @param string $cache_key - Optional cache key override.
 		 *
 		 * @return object|false
+		 *
+		 * @since 4.3.0
 		 */
 		public static function get_cached_version_info( string $cache_key = '' ) {
 
@@ -671,6 +721,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * @param string $cache_key - Optional cache key override.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function set_version_info_cache( $value = '', string $cache_key = '' ): void {
 
@@ -693,6 +745,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * Returns if the SSL of the store should be verified.
 		 *
 		 * @return bool
+		 *
+		 * @since 4.3.0
 		 */
 		private static function verify_ssl(): bool {
 			return (bool) \apply_filters( 'edd_sl_api_request_verify_ssl', true, static::class );
@@ -702,6 +756,8 @@ if ( ! class_exists( __NAMESPACE__ . '\EDD_Plugin_Updater' ) ) {
 		 * Gets the unique cache key (option name) for this plugin.
 		 *
 		 * @return string
+		 *
+		 * @since 4.3.0
 		 */
 		private static function get_cache_key(): string {
 			$string = Licensing_Factory::PLUGIN_SLUG . self::$api_data['license'] . self::$beta;

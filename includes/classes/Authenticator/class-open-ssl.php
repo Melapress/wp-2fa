@@ -28,6 +28,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Open_SSL' ) ) {
 
 	/**
 	 * Responsible for SSL operations
+	 *
+	 * @since 4.3.0
 	 */
 	class Open_SSL {
 

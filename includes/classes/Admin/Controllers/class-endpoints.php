@@ -15,7 +15,9 @@ namespace WP2FA\Admin\Controllers;
 
 use WP2FA\Utils\Settings_Utils;
 use WP2FA\Admin\Helpers\Classes_Helper;
+use WP2FA\Admin\Helpers\User_Helper;
 use WP2FA\Admin\Controllers\API\API_Login;
+use WP2FA\Authenticator\Integration_Access;
 use WP2FA\WP2FA;
 
 defined( 'ABSPATH' ) || exit; // Exit if accessed directly.
@@ -109,11 +111,12 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\Endpoints' ) ) {
 		);
 
 		/**
-		 * Inits the class
+		 * Register the optional WP 2FA verification endpoints.
 		 *
 		 * @return void
 		 *
 		 * @since 3.0.0
+		 * @since 4.4.0 Register the site-wide enrollment guard separately.
 		 */
 		public static function init() {
 
@@ -138,6 +141,17 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\Endpoints' ) ) {
 					}
 				}
 			}
+		}
+
+		/**
+		 * Enforce enrollment on WordPress REST requests with either verification transport.
+		 *
+		 * @return void
+		 * @since 4.4.0
+		 */
+		public static function init_enrollment_guard(): void {
+			Integration_Access::init();
+			\add_filter( 'rest_pre_dispatch', array( __CLASS__, 'enforce_immediate_setup' ), 99, 3 );
 		}
 
 		/**
@@ -195,6 +209,41 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\Endpoints' ) ) {
 		 */
 		public static function check_permissions() {
 			return \current_user_can( 'read' );
+		}
+
+		/**
+		 * Refuse locked accounts and allow integration credentials during pending enrollment.
+		 *
+		 * @param mixed            $result  A response from an earlier dispatch filter, if any.
+		 * @param \WP_REST_Server  $server  The server dispatching this request.
+		 * @param \WP_REST_Request $request The request selected by WordPress.
+		 *
+		 * @return mixed
+		 *
+		 * @since 4.4.0
+		 */
+		public static function enforce_immediate_setup( $result, $server, \WP_REST_Request $request ) {
+			$route = 'POST' === $request->get_method() ? \untrailingslashit( $request->get_route() ) : '';
+			// The login challenge authenticates its own transaction independently of the current cookie.
+			if ( '/wp-2fa-methods/v1/login/validate' === $route || \is_wp_error( $result ) ) {
+				return $result;
+			}
+
+			$user  = \wp_get_current_user();
+			$error = User_Helper::get_request_access_error( $user );
+			if ( null === $error ) {
+				return $result;
+			}
+			if ( 'account_locked' === $error->get_error_code() ) {
+				return $error;
+			}
+
+			$setup_routes = array(
+				'/wp-2fa-passkeys/v1/register/request',
+				'/wp-2fa-passkeys/v1/register/response',
+			);
+
+			return in_array( $route, $setup_routes, true ) || Integration_Access::allows_rest_request( $user, $request ) ? $result : $error;
 		}
 
 		/**

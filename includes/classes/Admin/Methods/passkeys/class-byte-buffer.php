@@ -26,6 +26,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Byte_Buffer' ) ) {
 	 * Copyright © 2018 Thomas Bleeker - MIT licensed
 	 * Modified by Lukas Buchs
 	 * Thanks Thomas for your work!
+	 *
+	 * @since 4.3.0
 	 */
 	class Byte_Buffer implements \JsonSerializable {
 
@@ -157,13 +159,13 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Byte_Buffer' ) ) {
 		}
 
 		/**
-		 * Returns the bytes
+		 * Returns the unsigned byte value at the given offset.
 		 *
 		 * @param int $offset - Offset.
 		 *
-		 * @return string
+		 * @return int Byte value from 0 to 255.
 		 *
-		 * @throws Web_Authn_Exception - When url string is invalid.
+		 * @throws Web_Authn_Exception - If the offset is outside the buffer.
 		 *
 		 * @since 3.0.0
 		 */
@@ -398,6 +400,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Byte_Buffer' ) ) {
 		 * return binary data in RFC 1342-Like serialized string
 		 *
 		 * @return string
+		 *
+		 * @since 4.3.0
 		 */
 		public function jsonSerialize(): string {
 			if ( self::$use_base_64_url_encoding ) {

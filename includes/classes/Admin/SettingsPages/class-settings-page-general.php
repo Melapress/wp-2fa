@@ -14,9 +14,11 @@
 namespace WP2FA\Admin\SettingsPages;
 
 use WP2FA\Admin\Settings_Page;
+use WP2FA\Abilities\Abilities;
 use WP2FA\Utils\Debugging;
 use WP2FA\Utils\Settings_Utils;
 use WP2FA\WP2FA;
+use WP2FA\Authenticator\Application_Passwords;
 
 /*
  * General settings tab
@@ -46,8 +48,25 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_General' ) ) {
 			self::limit_settings_access();
 			self::disable_rest();
 			self::enable_rest();
+			require \WP_2FA_PATH . 'includes/classes/Admin/Settings/templates/partials/application-passwords.php';
 			self::remove_data_upon_uninstall();
 			submit_button( null, 'primary', WP_2FA_SETTINGS_NAME . '[submit]' );
+		}
+
+		/**
+		 * Render AI MCP & API Access in the classic settings interface.
+		 *
+		 * @return void
+		 * @since 4.4.0
+		 */
+		public static function render_abilities(): void {
+			if ( ! Abilities::is_supported() || ! Settings_Page::can_manage_settings() ) {
+				return;
+			}
+
+			settings_fields( WP_2FA_SETTINGS_NAME );
+			require \WP_2FA_PATH . 'includes/classes/Admin/Settings/templates/partials/abilities.php';
+			submit_button();
 		}
 
 		/**
@@ -58,6 +77,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_General' ) ) {
 		 * @return array|void
 		 *
 		 * @since 3.0.0
+	 * @since 4.4.0 Save abilities settings independently on supported WordPress versions.
 		 */
 		public static function validate_and_sanitize( $input ) {
 			// Bail if user doesn't have permissions to be here.
@@ -70,7 +90,20 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_General' ) ) {
 				return;
 			}
 
-			Debugging::log( 'The following settings will be processed (General): ' . "\n" . wp_json_encode( $input ) );
+			$ability_input    = $input[ Abilities::SETTING ] ?? null;
+			$ability_settings = WP2FA::get_wp2fa_general_setting( Abilities::SETTING );
+			if ( Abilities::is_supported() && 'grouped' === ( $ability_input['present'] ?? '' ) ) {
+				$ability_settings = Abilities::sanitize_settings( $ability_input );
+			}
+			if ( array( Abilities::SETTING ) === array_keys( (array) $input ) ) {
+				$output = (array) Settings_Utils::get_option( WP_2FA_SETTINGS_NAME, array() );
+				if ( is_array( $ability_settings ) ) {
+					$output[ Abilities::SETTING ] = $ability_settings;
+				}
+				return $output;
+			}
+
+			Debugging::log( 'Validating WP 2FA General settings.' );
 
 			$simple_settings_we_can_loop = array(
 				'enable_destroy_session',
@@ -118,6 +151,25 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_General' ) ) {
 
 			if ( true === $output['disable_rest'] ) {
 				$output['enable_rest'] = false;
+			}
+
+			/*
+			 * "Allow application passwords": one of its options, or what is stored.
+			 * The field is only on the form where it can be chosen (a paid edition
+			 * with a licence), so a save from anywhere else must not wipe the choice.
+			 */
+			$application_passwords = WP2FA::get_wp2fa_general_setting( Application_Passwords::SETTING );
+			$submitted_policy      = $input[ Application_Passwords::SETTING ] ?? null;
+			$valid_policies        = Application_Passwords::get_options();
+			if ( Application_Passwords::is_configurable() && \is_string( $submitted_policy ) && isset( $valid_policies[ $submitted_policy ] ) ) {
+				$application_passwords = $submitted_policy;
+			}
+			if ( \is_string( $application_passwords ) && isset( $valid_policies[ $application_passwords ] ) ) {
+				$output[ Application_Passwords::SETTING ] = $application_passwords;
+			}
+
+			if ( \is_array( $ability_settings ) ) {
+				$output[ Abilities::SETTING ] = $ability_settings;
 			}
 
 			/*
@@ -183,7 +235,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_General' ) ) {
 			// We have overridden any defaults by now so can clear this.
 			Settings_Utils::delete_option( WP_2FA_PREFIX . 'default_settings_applied' );
 
-			Debugging::log( 'The following settings are being saved (General): ' . "\n" . wp_json_encode( $output ) );
+			Debugging::log( 'Prepared WP 2FA General settings.' );
 
 			return $output;
 		}
@@ -202,7 +254,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_General' ) ) {
 
 			if ( isset( $_POST[ WP_2FA_SETTINGS_NAME ] ) ) {
 				check_admin_referer( 'wp_2fa_settings-options' );
-				$options         = self::validate_and_sanitize( wp_unslash( $_POST[ WP_2FA_SETTINGS_NAME ] ) );
+				$input           = wp_unslash( $_POST[ WP_2FA_SETTINGS_NAME ] );
+				$options         = self::validate_and_sanitize( $input );
 				$settings_errors = get_settings_errors( WP_2FA_SETTINGS_NAME );
 				if ( ! empty( $settings_errors ) ) {
 					Settings_Page::set_network_admin_notice( 'error', $settings_errors[0]['message'] );
@@ -225,7 +278,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_General' ) ) {
 					add_query_arg(
 						array(
 							'page' => 'wp-2fa-settings',
-							'tab'  => 'generic-settings',
+							'tab'  => array( Abilities::SETTING ) === array_keys( (array) $input ) && Abilities::is_supported() ? 'ai-mcp' : 'generic-settings',
 						),
 						network_admin_url( 'admin.php' )
 					)

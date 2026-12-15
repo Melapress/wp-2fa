@@ -10,6 +10,8 @@ defined( 'ABSPATH' ) || exit;
  *                           Default 'Log In'.
  * @param string   $message  Optional. Message to display in header. Default empty.
  * @param WP_Error $wp_error Optional. The error to pass. Default is a WP_Error instance.
+ *
+ * @since 4.3.0
  */
 function login_header( $title = 'Log In', $message = '', $wp_error = null ) {
 
@@ -191,7 +193,7 @@ function login_header( $title = 'Log In', $message = '', $wp_error = null ) {
 					 *
 					 * @param string $errors Login error message.
 					 */
-					echo '<div id="login_error">' . apply_filters( 'login_errors', $errors ) . "</div>\n";
+					echo '<div class="notice notice-error" id="login_error"><p>' . wp_kses_post( apply_filters( 'login_errors', $errors ) ) . "</p></div>\n";
 			}
 			if ( ! empty( $messages ) ) {
 					/**

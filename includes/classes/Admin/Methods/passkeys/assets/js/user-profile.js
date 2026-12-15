@@ -1,44 +1,44 @@
 import { browserSupportsWebAuthn, startRegistration } from "./index.js";
 
 /**
- * Create Passkey Registration.
+ * Register and save a passkey through the REST API.
+ *
+ * @param {boolean} isUsb Whether to register a USB security key.
+ * @since 4.4.0
  */
 async function createRegistration( isUsb = false ) {
-	let attResp;
+	const options = await wp.apiFetch( {
+		path: '/wp-2fa-passkeys/v1/register/request',
+		method: 'POST',
+		data: {
+			'is_usb': isUsb,
+		},
+	} );
+	const attResp = await startRegistration( options );
 
-	try {
-		const response = await wp.apiFetch( {
-			path: '/wp-2fa-passkeys/v1/register/request',
-			method: 'POST',
-			data: {
-				'is_usb': isUsb,
-			},
-		} );
-
-		attResp = await startRegistration(response);
-	} catch (error) {
-		throw error;
-	}
-
-	const passkeyName = await window.wp2faOpenPasskeyPrompt();
-
-	// POST the response to the endpoint that calls.
-	try {
-		const response = await wp.apiFetch( {
-			path: '/wp-2fa-passkeys/v1/register/response',
-			method: 'POST',
-			data: {
-				attResp,
-				'passkey_name': passkeyName,
-			},
-		} );
-
-		if ( response.status === 'verified' ) {
-			window.location.reload();
+	await window.wp2faSavePasskey( async ( passkeyName, signal ) => {
+		try {
+			const response = await wp.apiFetch( {
+				path: '/wp-2fa-passkeys/v1/register/response',
+				method: 'POST',
+				signal,
+				data: {
+					attResp,
+					'passkey_name': passkeyName,
+				},
+			} );
+			if ( response?.status === 'verified' ) {
+				return null;
+			}
+		} catch ( error ) {
+			const status = error?.data?.status;
+			if ( typeof error?.code === 'string' && Number.isInteger( status ) && status >= 400 && status < 500 ) {
+				return typeof error.message === 'string' ? error.message : '';
+			}
+			throw error;
 		}
-	} catch ( error ) {
-		throw error;
-	}
+		throw new Error();
+	} );
 }
 
 /**
@@ -113,28 +113,26 @@ async function revokePasskey( event ) {
  *
  * @param {Event} event The event.
  */
-async function enableDisablePasskey(event) {
+async function enableDisablePasskey( event ) {
 	event.preventDefault();
 
-	const enableButton = event.target;
+	const enableButton = event.currentTarget;
 	const fingerprint = enableButton.dataset.id;
 	const user_id = enableButton.dataset.userid;
 
-	try {
-		const response = await wp.apiFetch( {
+	await window.wp2faUpdatePasskey( enableButton, async () => {
+		const result = await wp.apiFetch( {
 			path: '/wp-2fa-passkeys/v1/register/enable',
 			method: 'POST',
 			data: {
-				'info': { 'fingerprint': fingerprint, 'user_id': user_id }
+				'info': { 'fingerprint': fingerprint, 'user_id': user_id, 'enabled': enableButton.dataset.enabled === '1' }
 			},
 		} );
 
-		if (response.status === 'success') {
-			window.location.reload();
+		if ( result?.status !== 'success' ) {
+			throw new Error();
 		}
-	} catch (error) {
-		throw error;
-	}
+	} );
 }
 
 /**

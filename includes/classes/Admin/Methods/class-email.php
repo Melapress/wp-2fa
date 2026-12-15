@@ -18,7 +18,6 @@ declare(strict_types=1);
 namespace WP2FA\Methods;
 
 use WP2FA\WP2FA;
-use WP2FA\Admin\Setup_Wizard;
 use WP2FA\Utils\Settings_Utils;
 use WP2FA\Admin\Settings_Builder;
 use WP2FA\Admin\Helpers\User_Helper;
@@ -136,9 +135,9 @@ if ( ! class_exists( '\WP2FA\Methods\Email' ) ) {
 
 			\add_filter( WP_2FA_PREFIX . 'white_label_default_settings', array( __CLASS__, 'add_whitelabel_settings' ) );
 
-			\add_action( WP_2FA_PREFIX . 'validate_login_api', array( __CLASS__, 'api_login_validate' ), 10, 3 );
+			\add_action( WP_2FA_PREFIX . 'validate_login_api', array( __CLASS__, 'api_login_validate' ), 10, 6 );
 
-			\add_filter( WP_2FA_PREFIX . 'validate_login_form', array( __CLASS__, 'validate_login_form' ), 10, 3 );
+			\add_filter( WP_2FA_PREFIX . 'validate_login_form', array( __CLASS__, 'validate_login_form' ), 10, 4 );
 
 			\add_action( WP_2FA_PREFIX . 'white_label_wizard_options', array( __CLASS__, 'white_label_option_labels' ) );
 
@@ -393,13 +392,21 @@ if ( ! class_exists( '\WP2FA\Methods\Email' ) ) {
 		 *
 		 * @param array       $valid - The current validation value.
 		 * @param integer     $user_id - The user ID to check for.
-		 * @param string|null $token - The token to validate against user provided.
+		 * @param string|null $token             Submitted verification code.
+		 * @param string      $primary_provider The account primary provider.
+		 * @param string      $transaction      Verified email challenge identifier.
+		 * @param string      $selected_provider Provider selected on the challenge form.
 		 *
 		 * @return array
 		 *
 		 * @since 3.0.0
+		 * @since 4.4.0 Verify the selected email method and its challenge scope.
 		 */
-		public static function api_login_validate( array $valid, int $user_id, ?string $token ): array {
+		public static function api_login_validate( array $valid, int $user_id, ?string $token, string $primary_provider = '', string $transaction = '', string $selected_provider = self::METHOD_NAME ): array {
+
+			if ( self::METHOD_NAME !== $selected_provider ) {
+				return $valid;
+			}
 
 			if ( ! Settings::is_provider_enabled_for_role( User_Helper::get_user_role( $user_id ), self::METHOD_NAME ) ) {
 				return $valid;
@@ -425,29 +432,26 @@ if ( ! class_exists( '\WP2FA\Methods\Email' ) ) {
 			// Sanitize the token to ensure it is safe to use.
 			$sanitized_token = \sanitize_text_field( $token );
 
-			$is_valid = Authentication::validate_token( User_Helper::get_user( $user_id ), $sanitized_token );
+			$user = \get_userdata( $user_id );
+			if ( ! $user ) {
+				return $valid;
+			}
+			$recipient = Login::email_challenge_recipient( $user, self::METHOD_NAME );
+			$is_valid  = Authentication::consume_email_code( $user, self::METHOD_NAME, $recipient, $transaction, $sanitized_token );
 
 			if ( ! $is_valid ) {
 				$valid[ self::METHOD_NAME ]['error'] = \esc_html__( 'ERROR: Invalid verification code.', 'wp-2fa' );
-				// Only if another attempt follows: after the last one the user is sent
-				// back to log in, and that sends a code of its own.
-				$attempting = \get_userdata( $user_id );
-				if ( $attempting instanceof \WP_User && API_Login::get_login_attempts( $attempting ) + 1 < API_Login::get_allowed_login_attempts() ) {
+				// Send a replacement only if the user can still retry. When rotation is
+				// disabled, an older or expired challenge may still need a usable code.
+				if (
+					API_Login::get_login_attempts( $user ) + 1 < API_Login::get_allowed_login_attempts()
+					&& ( Code_Guard::is_rotation_enabled() || 0 === Authentication::email_code_issued_at( $user, self::METHOD_NAME, $recipient, $transaction ) )
+				) {
+					$resent = Login::send_email_challenge_code( $user, self::METHOD_NAME, $transaction, true );
 
-					// A rejected code is always replaced, so a guesser never gets
-					// to keep shooting at the same target.
-					if ( Code_Guard::is_rotation_enabled() ) {
-						$resent = Code_Guard::dispatch(
-							static function () use ( $user_id ) {
-								return Setup_Wizard::send_authentication_setup_email( $user_id, 'nominated_email_address' );
-							},
-							$user_id
-						);
-
-						$valid[ self::METHOD_NAME ]['error'] .= ' ' . ( Code_Guard::succeeded( $resent )
-							? \esc_html__( 'For security reasons you have been sent a new code via email. Please use this new code to log in.', 'wp-2fa' )
-							: Login::dispatch_failure_message() );
-					}
+					$valid[ self::METHOD_NAME ]['error'] .= ' ' . ( $resent
+						? \esc_html__( 'For security reasons you have been sent a new code via email. Please use this new code to log in.', 'wp-2fa' )
+						: Login::dispatch_failure_message() );
 				}
 			}
 
@@ -556,126 +560,18 @@ if ( ! class_exists( '\WP2FA\Methods\Email' ) ) {
 		 * @param bool     $authenticated Whether authentication has passed.
 		 * @param \WP_User $user          The user being authenticated.
 		 * @param string   $provider      The provider name.
+		 * @param string   $nonce         Verified login challenge nonce.
 		 *
 		 * @return bool
 		 *
 		 * @since 4.0.1
+		 * @since 4.4.0 Pass the verified challenge to email code validation.
 		 */
-		public static function validate_login_form( $authenticated, $user, $provider ) {
-			if ( self::METHOD_NAME !== $provider ) {
+		public static function validate_login_form( $authenticated, $user, $provider, string $nonce = '' ) {
+			if ( self::METHOD_NAME !== $provider || $authenticated ) {
 				return $authenticated;
 			}
-
-			if ( $authenticated ) {
-				return $authenticated;
-			}
-
-			// If this is an email login, or if the user failed validation previously, lets send the code to the user.
-			if ( true !== Login::pre_process_email_authentication( $user ) ) {
-				$login_nonce = Login::create_login_nonce( $user->ID );
-				if ( ! $login_nonce ) {
-					\wp_die( \esc_html__( 'Failed to create a login nonce.', 'wp-2fa' ) );
-				}
-			}
-
-			if ( true === Login::validate_email_authentication( $user ) ) {
-				return true;
-			}
-
-			$redirect_to = isset( $_REQUEST['redirect_to'] ) ? \esc_url_raw( \wp_unslash( $_REQUEST['redirect_to'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-
-			/*
-			 * Nothing has been answered yet.
-			 *
-			 * A request carrying no authcode field at all is the first sight of this
-			 * challenge, not a failed attempt at it. That is what a passkey hand-over
-			 * looks like — the passkey has been verified and the browser is posted
-			 * straight here to collect the second factor — and it is what any other
-			 * caller that routes a user to the challenge will look like too.
-			 *
-			 * Treating it as a failure told the user their code was invalid before
-			 * they had typed one, and announced wp_login_failed, which the security
-			 * plugins listening on that hook count against a visitor who has in fact
-			 * just authenticated successfully.
-			 *
-			 * A submitted-but-blank code is a different thing: the field is present
-			 * and empty, the user did answer, and they still get told it was wrong.
-			 * So this turns on isset(), not on emptiness.
-			 */
-			if ( ! isset( $_REQUEST['authcode'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-				if ( empty( $login_nonce ) ) {
-					$login_nonce = Login::create_login_nonce( $user->ID );
-
-					if ( ! $login_nonce ) {
-						\wp_die( \esc_html__( 'Failed to create a login nonce.', 'wp-2fa' ) );
-					}
-				}
-
-				// Rendering the challenge is also what dispatches the first code.
-				Login::login_html( $user, $login_nonce['key'], $redirect_to, '', $provider );
-
-				exit;
-			}
-
-			/*
-			 * A resend with no code typed is a request for a code, not a wrong
-			 * one: no failure is announced, nothing is counted, the code the user
-			 * may still be reading is not retired.
-			 */
-			if ( isset( $_REQUEST[ Login::INPUT_NAME_RESEND_CODE ] ) && ! Login::is_answering_challenge() ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-				$current_nonce = isset( $_REQUEST['wp-auth-nonce'] ) ? \sanitize_text_field( \wp_unslash( $_REQUEST['wp-auth-nonce'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-				Login::delete_login_nonce( $user->ID, $current_nonce );
-				$login_nonce = Login::create_login_nonce( $user->ID );
-				if ( ! $login_nonce ) {
-					\wp_die( \esc_html__( 'Failed to create a login nonce.', 'wp-2fa' ) );
-				}
-				$redirect_to = isset( $_REQUEST['redirect_to'] ) ? \esc_url_raw( \wp_unslash( $_REQUEST['redirect_to'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-				Login::login_html( $user, $login_nonce['key'], $redirect_to, Login::resend_notice(), $provider );
-
-				exit;
-			}
-
-			// Validation failed.
-			\do_action(
-				'wp_login_failed',
-				$user->user_login,
-				new \WP_Error(
-					'authentication_failed',
-					__( '<strong>Error</strong>: User can not be authenticated.', 'wp-2fa' )
-				)
-			);
-
-			// Only a code that was actually submitted and rejected retires the
-			// current one, so that a blank submission does not spend the code the
-			// user is still waiting to read.
-			$submitted_code = trim( (string) \wp_unslash( $_REQUEST['authcode'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-
-			if ( '' !== $submitted_code ) {
-				Code_Guard::rotate( $user );
-			}
-
-			$current_nonce = isset( $_REQUEST['wp-auth-nonce'] ) ? \sanitize_text_field( \wp_unslash( $_REQUEST['wp-auth-nonce'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			Login::delete_login_nonce( $user->ID, $current_nonce );
-			$login_nonce = Login::create_login_nonce( $user->ID );
-			if ( ! $login_nonce ) {
-				\wp_die( \esc_html__( 'Failed to create a login nonce.', 'wp-2fa' ) );
-			}
-
-			if ( isset( $_REQUEST['wp-2fa-email-code-resend'] ) ) { // phpcs:ignore
-				Login::login_html( $user, $login_nonce['key'], $redirect_to, Login::resend_notice(), $provider );
-			} elseif ( Authentication::check_number_of_attempts( $user ) ) {
-				$msg = \esc_html__( 'ERROR: Invalid verification code.', 'wp-2fa' );
-				if ( empty( WP2FA::get_wp2fa_general_setting( 'brute_force_disable' ) ) ) {
-					$msg .= ' ' . \esc_html__( 'For security reasons you have been sent a new code via email. Please use this new code to log in.', 'wp-2fa' );
-				}
-				Login::login_html( $user, $login_nonce['key'], $redirect_to, $msg, $provider );
-			} else {
-				Authentication::clear_login_attempts( $user );
-				Code_Guard::clear( $user );
-				\wp_safe_redirect( \wp_login_url() );
-			}
-
-			exit;
+			return Login::validate_email_login_form( $user, $provider, $nonce );
 		}
 	}
 }

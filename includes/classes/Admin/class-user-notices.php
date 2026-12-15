@@ -27,15 +27,20 @@ use WP2FA\Admin\SettingsPages\Settings_Page_White_Label;
  * User_Notices class with user notification filters
  *
  * @since 2.4.0
+ * @since 4.4.0 Allow the active edition to load the class directly during bootstrap.
  */
-if ( ! class_exists( '\WP2FA\Admin\User_Notices' ) ) {
+if ( ! class_exists( '\WP2FA\Admin\User_Notices', false ) ) {
 	/**
 	 * User_Notices - Class for displaying notices to our users.
+	 *
+	 * @since 4.3.0
 	 */
 	class User_Notices {
 
 		/**
 		 * Lets set things up
+		 *
+		 * @since 4.3.0
 		 */
 		public static function init() {
 			$user               = User_Helper::get_user_object();
@@ -65,10 +70,13 @@ if ( ! class_exists( '\WP2FA\Admin\User_Notices' ) ) {
 		/**
 		 * The nag content
 		 *
-		 * @param string $is_shortcode - Is that a call from shortcode.
-		 * @param string $configure_2fa_url - The configuration url.
+		 * @param string $is_shortcode       - Context for a shortcode notice.
+		 * @param string $configure_2fa_url - Optional shortcode URL for the enrollment page.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
+		 * @since 4.4.0 Validates the shortcode URL against the allowed redirect hosts.
 		 */
 		public static function user_setup_2fa_nag( $is_shortcode = '', $configure_2fa_url = '' ) {
 
@@ -126,11 +134,6 @@ if ( ! class_exists( '\WP2FA\Admin\User_Notices' ) ) {
 				$setup_url = $new_page_permalink;
 			}
 
-			// Allow setup URL to be customized if outputting via shortcode.
-			if ( isset( $is_shortcode ) && 'output_shortcode' === $is_shortcode && ! empty( $configure_2fa_url ) ) {
-				$setup_url = $configure_2fa_url;
-			}
-
 			// If the nag has not already been dismissed, and of course if the user is eligible, lets show them something.
 			$is_enforced_instantly = User_Helper::get_user_enforced_instantly( User_Helper::get_user_object() );
 			if ( ! $is_nag_dismissed && $is_nag_needed && empty( $enabled_methods ) && ! $is_user_excluded && ( ! empty( $grace_expiry ) || $is_enforced_instantly ) ) {
@@ -156,7 +159,18 @@ if ( ! class_exists( '\WP2FA\Admin\User_Notices' ) ) {
 					echo wpautop( \wp_kses_post( WP2FA::replace_remaining_grace_period( $message, (int) $grace_expiry ) ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 
 					if ( $is_frontend ) {
-						echo ' <a href="' . \esc_url( $setup_url ) . '" class="button button-primary" data-wp2fa-nag-configure="' . \esc_attr( $nag_id ) . '">' . \esc_html__( 'Configure 2FA now', 'wp-2fa' ) . '</a>';
+						$setup_href = \esc_url( $setup_url );
+						if ( ! empty( $configure_2fa_url ) ) {
+							$override_href = \esc_url( $configure_2fa_url, array( 'http', 'https' ) );
+							$override_url  = \wp_sanitize_redirect( \html_entity_decode( $override_href, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+							// Keep the browser's relative URL and scheme while checking the host with WordPress.
+							if ( '' !== $override_url && '' !== \wp_validate_redirect( $override_url, '' ) ) {
+								// Escape literal ampersands too, so the browser receives the URL we validated.
+								$setup_href = \htmlspecialchars( $override_url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', true );
+							}
+						}
+
+						echo ' <a href="' . $setup_href . '" class="button button-primary" data-wp2fa-nag-configure="' . \esc_attr( $nag_id ) . '">' . \esc_html__( 'Configure 2FA now', 'wp-2fa' ) . '</a>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped when selecting the link above.
 					} else {
 						echo ' <a href="' . \esc_url( $setup_url ) . '" class="button button-primary">' . \esc_html__( 'Configure 2FA now', 'wp-2fa' ) . '</a>';
 					}

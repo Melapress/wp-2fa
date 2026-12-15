@@ -35,6 +35,8 @@ use WP2FA_Vendor\BaconQrCode\Renderer\RendererStyle\RendererStyle;
 if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 	/**
 	 * Authenticator class
+	 *
+	 * @since 4.3.0
 	 */
 	class Authentication {
 		use Login_Attempts;
@@ -67,6 +69,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 		 * String with the base32 characters
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		private static $base_32_chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
@@ -74,6 +78,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 		 * Cache of decrypted keys, keyed by ciphertext.
 		 *
 		 * @var array<string, string>
+		 *
+		 * @since 4.3.0
 		 */
 		private static $decrypted_key = array();
 
@@ -84,6 +90,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 		 * @param  string $key   Auth key.
 		 * @param  string $title Site title.
 		 * @return string        QR code URL.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function get_google_qr_code( $name, $key, $title = null ) {
 			// Encode to support spaces, question marks and other characters.
@@ -224,6 +232,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 		 * @param int $bitsize Number of bits to use for key.
 		 *
 		 * @return string $bitsize long string composed of available base32 chars.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function generate_key( $bitsize = self::DEFAULT_KEY_BIT_SIZE ) {
 			$bytes  = ceil( $bitsize / 8 );
@@ -263,6 +273,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 		 * @param string $string String to be encoded using base32.
 		 *
 		 * @return string base32 encoded string without padding.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function base32_encode( $string ) {
 			if ( empty( $string ) ) {
@@ -302,6 +314,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 		 * @param  string $key TOTP secret key.
 		 *
 		 * @return boolean
+		 *
+		 * @since 4.3.0
 		 */
 		public static function is_valid_key( $key ) {
 			self::decrypt_key_if_needed( $key );
@@ -387,6 +401,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 		 * @param int $step      Verified time step.
 		 * @param int $allowance Accepted time-step tolerance.
 		 * @return bool
+		 *
+		 * @since 4.3.0
 		 */
 		private static function claim_totp_step( int $user_id, int $step, int $allowance ): bool {
 			$switched = \is_multisite() && \get_current_blog_id() !== (int) \get_main_site_id();
@@ -420,6 +436,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 		 * @param int    $time_step  The size of the time step.
 		 *
 		 * @return string The totp code
+		 *
+		 * @since 4.3.0
 		 */
 		public static function calc_totp( $key, $step_count = false, $digits = self::DEFAULT_DIGIT_COUNT, $hash = self::DEFAULT_CRYPTO, $time_step = self::DEFAULT_TIME_STEP_SEC ) {
 
@@ -453,6 +471,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 		 * @throws \InvalidArgumentException If string contains non-base32 characters.
 		 *
 		 * @return string Binary representation of decoded string
+		 *
+		 * @since 4.3.0
 		 */
 		public static function base32_decode( $base32_string ) {
 
@@ -489,6 +509,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 		 * @param int $b Second array element.
 		 *
 		 * @return int -1, 0, or 1 as needed by usort
+		 *
+		 * @since 4.3.0
 		 */
 		private static function abssort( $a, $b ) {
 			$a = abs( $a );
@@ -505,6 +527,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 		 * @param string $value The value to be packed.
 		 *
 		 * @return string Binary packed string.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function pack64( $value ) {
 			// 64bit mode (PHP_INT_SIZE == 8).
@@ -550,7 +574,273 @@ if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 		}
 
 		/**
-		 * Generate the user token.
+		 * Create and persist a one-time email code for this recipient and challenge.
+		 *
+		 * @param \WP_User    $user        Account receiving the code.
+		 * @param string      $purpose     Email code purpose.
+		 * @param string      $recipient   Destination address.
+		 * @param string      $transaction Verified challenge identifier.
+		 * @param int         $lifetime    Code lifetime in seconds.
+		 * @param string|null $delivery_id Receives the identifier of the newly issued record.
+		 * @param bool        $pending_delivery Keep any previously delivered code valid until mail succeeds.
+		 * @return string The code to send, or an empty string on failure.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function issue_email_code( \WP_User $user, string $purpose, string $recipient, string $transaction, int $lifetime, ?string &$delivery_id = null, bool $pending_delivery = false ): string {
+			$previous = self::email_code_record( $user, $purpose, $transaction );
+			$now      = time();
+			if ( $pending_delivery && ( $previous['pending_until'] ?? 0 ) > $now ) {
+				return '';
+			}
+			$active = self::delivered_email_code( $previous );
+			do {
+				$code = self::get_code();
+			} while ( $active && hash_equals( $active['hash'], \wp_hash( $active['salt'] . $code ) ) );
+			$record = array(
+				'scope'     => self::email_code_scope( $user, $purpose, $transaction ),
+				'recipient' => \wp_hash( $recipient ),
+				'salt'      => bin2hex( random_bytes( 16 ) ),
+				'issued'    => $now,
+				'expires'   => $now + $lifetime,
+			);
+			if ( $pending_delivery ) {
+				$record['pending_until'] = $now + MINUTE_IN_SECONDS;
+				if ( $active && hash_equals( $active['recipient'], $record['recipient'] ) ) {
+					$record['previous'] = $active;
+				}
+			}
+			$record['hash'] = \wp_hash( $record['salt'] . $code );
+			$key            = 'wp_2fa_email_code_' . $purpose;
+			$saved          = $previous
+				? self::replace_email_code_record( $user, $purpose, $previous, $record )
+				: \add_user_meta( $user->ID, $key, $record );
+
+			// Two first-time renders may race. Only the first live row for the
+			// scope may reach delivery; a losing insertion removes its own row.
+			if ( $saved && ! $previous && $record !== self::email_code_record( $user, $purpose, $transaction ) ) {
+				self::replace_email_code_record( $user, $purpose, $record );
+				return '';
+			}
+			if ( $saved && ! $previous && in_array( $purpose, array( 'email', 'backup_email', '0_setup_email' ), true ) && ! self::allow_new_email_challenge( $user, $key, $record ) ) {
+				self::replace_email_code_record( $user, $purpose, $record );
+				return '';
+			}
+			if ( ! $saved ) {
+				return '';
+			}
+			$delivery_id = $record['salt'];
+			return $code;
+		}
+
+		/**
+		 * Complete a delivery without changing a code replaced or consumed by another request.
+		 *
+		 * @param \WP_User $user Account receiving the code.
+		 * @param string   $purpose Email code purpose.
+		 * @param string   $transaction Verified challenge identifier.
+		 * @param string   $delivery_id Identifier of the pending delivery.
+		 * @param bool     $sent Whether WordPress accepted the email.
+		 * @return bool Whether the newly delivered code is active.
+		 * @since 4.4.0
+		 */
+		public static function finish_email_code_delivery( \WP_User $user, string $purpose, string $transaction, string $delivery_id, bool $sent ): bool {
+			$record = self::email_code_record( $user, $purpose, $transaction );
+			if ( ! $record || ! isset( $record['pending_until'] ) || ! hash_equals( $record['salt'], $delivery_id ) ) {
+				return false;
+			}
+
+			$sent        = $sent && $record['expires'] > time();
+			$replacement = self::delivered_email_code( $record );
+			if ( $sent ) {
+				$replacement = $record;
+				unset( $replacement['pending_until'], $replacement['previous'] );
+			}
+
+			$changed = self::replace_email_code_record( $user, $purpose, $record, $replacement );
+			return $sent && $changed;
+		}
+
+		/**
+		 * Return the last code that was successfully delivered for this challenge.
+		 *
+		 * @param array|null $record Stored email code.
+		 * @return array|null Delivered, unexpired email code.
+		 * @since 4.4.0
+		 */
+		private static function delivered_email_code( ?array $record ): ?array {
+			if ( isset( $record['pending_until'] ) ) {
+				$record = $record['previous'] ?? null;
+			}
+			return ( $record['expires'] ?? 0 ) > time() ? $record : null;
+		}
+
+		/**
+		 * Limit sends for newly opened sign-in challenges in one debounce window.
+		 *
+		 * The metadata rows are returned in insertion order. Include earlier
+		 * pending deliveries in the limit so concurrent tabs cannot each
+		 * independently reserve the final slot.
+		 *
+		 * @param \WP_User $user   Account receiving the code.
+		 * @param string   $key    Purpose-specific metadata key.
+		 * @param array    $record Pending email delivery.
+		 * @return bool Whether a new challenge may send a code.
+		 *
+		 * @since 4.4.0
+		 */
+		private static function allow_new_email_challenge( \WP_User $user, string $key, array $record ): bool {
+			$recent_since = $record['issued'] - Code_Guard::debounce_seconds();
+			$recent       = 0;
+			foreach ( \get_user_meta( $user->ID, $key, false ) as $candidate ) {
+				if ( $record === $candidate ) {
+					return $recent < 8;
+				}
+				if ( is_array( $candidate ) && ( $candidate['issued'] ?? 0 ) > $recent_since ) {
+					++$recent;
+				}
+			}
+			return false;
+		}
+
+		/**
+		 * Find when a usable email code was issued for this destination and challenge.
+		 *
+		 * @param \WP_User $user        Account receiving the code.
+		 * @param string   $purpose     Email code purpose.
+		 * @param string   $recipient   Destination address.
+		 * @param string   $transaction Verified challenge identifier.
+		 * @return int Issue time, or zero when no matching code is active.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function email_code_issued_at( \WP_User $user, string $purpose, string $recipient, string $transaction ): int {
+			$record = self::delivered_email_code( self::email_code_record( $user, $purpose, $transaction ) );
+			return $record && hash_equals( $record['recipient'], \wp_hash( $recipient ) ) ? $record['issued'] : 0;
+		}
+
+		/**
+		 * Verify and atomically consume an email code from this destination and challenge.
+		 *
+		 * @param \WP_User $user        Account receiving the code.
+		 * @param string   $purpose     Email code purpose.
+		 * @param string   $recipient   Destination address.
+		 * @param string   $transaction Verified challenge identifier.
+		 * @param string   $code        Submitted code.
+		 * @return bool Whether verification succeeded.
+		 *
+		 * @since 4.4.0 Enforce a verification budget for enrollment codes.
+		 */
+		public static function consume_email_code( \WP_User $user, string $purpose, string $recipient, string $transaction, string $code ): bool {
+			$record = self::email_code_record( $user, $purpose, $transaction );
+			$active = self::delivered_email_code( $record );
+			if ( 'setup' === $purpose && ( ! $active || ! preg_match( '/\A[0-9]{6}\z/', $code ) || ! Code_Guard::reserve_setup_email_verification( $user, $transaction ) ) ) {
+				return false;
+			}
+			if ( ! $record || ! $active || ! hash_equals( $active['recipient'], \wp_hash( $recipient ) ) || ! hash_equals( $active['hash'], \wp_hash( $active['salt'] . $code ) ) ) {
+				if ( 'setup' !== $purpose && 'reset' !== $purpose ) {
+					self::increase_login_attempts( $user );
+				}
+				return false;
+			}
+			if ( ! self::replace_email_code_record( $user, $purpose, $record ) ) {
+				return false;
+			}
+			if ( 'setup' !== $purpose && 'reset' !== $purpose ) {
+				self::clear_login_attempts( $user );
+			}
+			return true;
+		}
+
+		/**
+		 * Remove the scoped email code. A failed delivery may only remove its own code.
+		 *
+		 * @param \WP_User $user        Account receiving the code.
+		 * @param string   $purpose     Email code purpose.
+		 * @param string   $transaction Verified challenge identifier.
+		 * @param string   $delivery_id The specific delivery to remove, or empty to clear this scope.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function discard_email_code( \WP_User $user, string $purpose, string $transaction, string $delivery_id = '' ): void {
+			$record = self::email_code_record( $user, $purpose, $transaction );
+			if ( $record && ( '' === $delivery_id || hash_equals( $record['salt'], $delivery_id ) ) ) {
+				self::replace_email_code_record( $user, $purpose, $record );
+			}
+		}
+
+		/**
+		 * Change only rows that still contain the exact record this request read.
+		 *
+		 * @param \WP_User   $user        Account receiving the code.
+		 * @param string     $purpose     Email code purpose.
+		 * @param array      $expected    Record this request read.
+		 * @param array|null $replacement New record, or null to delete.
+		 * @return bool Whether a matching row was changed.
+		 *
+		 * @since 4.4.0
+		 */
+		private static function replace_email_code_record( \WP_User $user, string $purpose, array $expected, ?array $replacement = null ): bool {
+			global $wpdb;
+
+			// A send may replace the record between a verification read and its
+			// write. Keep the comparison in the UPDATE or DELETE itself.
+			$key = 'wp_2fa_email_code_' . $purpose;
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomic comparison on the current record; invalidate the meta cache below.
+			if ( null === $replacement ) {
+				$changed = $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->usermeta} WHERE user_id = %d AND meta_key = %s AND BINARY meta_value = %s", $user->ID, $key, \maybe_serialize( $expected ) ) );
+			} else {
+				$changed = $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->usermeta} SET meta_value = %s WHERE user_id = %d AND meta_key = %s AND BINARY meta_value = %s", \maybe_serialize( $replacement ), $user->ID, $key, \maybe_serialize( $expected ) ) );
+			}
+			// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			\wp_cache_delete( $user->ID, 'user_meta' );
+			return $changed > 0;
+		}
+
+		/**
+		 * Get the current challenge's code record, pruning expired records as needed.
+		 *
+		 * @param \WP_User $user        Account receiving the code.
+		 * @param string   $purpose     Email code purpose.
+		 * @param string   $transaction Verified challenge identifier.
+		 * @return array|null Active code record.
+		 *
+		 * @since 4.4.0
+		 */
+		private static function email_code_record( \WP_User $user, string $purpose, string $transaction ): ?array {
+			$key    = 'wp_2fa_email_code_' . $purpose;
+			$scope  = self::email_code_scope( $user, $purpose, $transaction );
+			$active = null;
+			foreach ( \get_user_meta( $user->ID, $key, false ) as $record ) {
+				if ( ! is_array( $record ) || empty( $record ) ) {
+					continue;
+				}
+				if ( ( $record['expires'] ?? 0 ) <= time() && ! self::delivered_email_code( $record ) ) {
+					self::replace_email_code_record( $user, $purpose, $record );
+				} elseif ( null === $active && is_string( $record['scope'] ?? null ) && is_string( $record['recipient'] ?? null ) && is_string( $record['hash'] ?? null ) && is_string( $record['salt'] ?? null ) && is_int( $record['issued'] ?? null ) && hash_equals( $record['scope'], $scope ) ) {
+					$active = $record;
+				}
+			}
+			return $active;
+		}
+
+		/**
+		 * Bind the email code to the site, password and active challenge.
+		 *
+		 * @param \WP_User $user        Account receiving the code.
+		 * @param string   $purpose     Email code purpose.
+		 * @param string   $transaction Verified challenge identifier.
+		 * @return string Hashed challenge scope.
+		 *
+		 * @since 4.4.0 Use the network's main site for password resets, which post to the network login.
+		 */
+		private static function email_code_scope( \WP_User $user, string $purpose, string $transaction ): string {
+			$site_id = 'reset' === $purpose && \is_multisite() ? \get_main_site_id() : \get_current_blog_id();
+			return \wp_hash( $site_id . ':' . $user->user_pass . ':' . $transaction );
+		}
+
+		/**
+		 * Generate the user token for legacy providers.
 		 *
 		 * @since 0.1-dev
 		 *
@@ -612,6 +902,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 		 *
 		 * @param  int $user_id User ID.
 		 * @return boolean      If user has a valid email token.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function user_has_token( $user_id ) {
 			$hashed_token = self::get_user_token( $user_id );
@@ -628,6 +920,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 		 * @param  int $user_id    User ID.
 		 *
 		 * @return string|boolean  User token or `false` if no token found.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function get_user_token( $user_id ) {
 
@@ -655,6 +949,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Authentication' ) ) {
 		 * Returns list of all the auth apps and their properties
 		 *
 		 * @return array
+		 *
+		 * @since 4.3.0
 		 */
 		public static function get_apps(): array {
 			return array(

@@ -34,6 +34,8 @@ if ( ! class_exists( '\WP2FA\Admin\Views\First_Time_Wizard_Steps_New' ) ) {
 		/**
 		 * Name prefix used in all form fields so they are collected
 		 * under a single $_POST key.
+		 *
+		 * @since 4.3.0
 		 */
 		private const NAME_PREFIX = WP_2FA_POLICY_SETTINGS_NAME;
 
@@ -47,6 +49,8 @@ if ( ! class_exists( '\WP2FA\Admin\Views\First_Time_Wizard_Steps_New' ) ) {
 		 * Render the primary 2FA methods step.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function step_methods() {
 			$totp_enabled  = ! empty( Settings_Utils::get_setting_role( null, TOTP::POLICY_SETTINGS_NAME, true ) );
@@ -206,6 +210,8 @@ if ( ! class_exists( '\WP2FA\Admin\Views\First_Time_Wizard_Steps_New' ) ) {
 		 * Render the alternative / backup methods step.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function step_alternative_methods() {
 			$backup_enabled       = Settings_Utils::string_to_bool( Settings_Utils::get_setting_role( null, Backup_Codes::get_settings_name(), true ) );
@@ -283,6 +289,8 @@ if ( ! class_exists( '\WP2FA\Admin\Views\First_Time_Wizard_Steps_New' ) ) {
 		 * Render the enforcement policy step.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function step_enforcement_policy() {
 			$enforcement_policy = WP2FA::get_wp2fa_setting( 'enforcement-policy' );
@@ -471,6 +479,8 @@ if ( ! class_exists( '\WP2FA\Admin\Views\First_Time_Wizard_Steps_New' ) ) {
 		 * Render the exclusions step.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function step_exclude_users() {
 			$excluded_users = array_filter( (array) WP2FA::get_wp2fa_setting( 'excluded_users' ) );
@@ -568,6 +578,8 @@ if ( ! class_exists( '\WP2FA\Admin\Views\First_Time_Wizard_Steps_New' ) ) {
 		 * Render the exclude sites step (multisite only).
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function step_exclude_sites() {
 			if ( ! WP_Helper::is_multisite() ) {
@@ -629,6 +641,8 @@ if ( ! class_exists( '\WP2FA\Admin\Views\First_Time_Wizard_Steps_New' ) ) {
 		 * Render the grace period step.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function step_grace_period() {
 			$grace_policy              = WP2FA::get_wp2fa_setting( 'grace-policy', true );

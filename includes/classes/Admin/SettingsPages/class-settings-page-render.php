@@ -12,6 +12,7 @@
 namespace WP2FA\Admin\SettingsPages;
 
 use WP2FA\WP2FA;
+use WP2FA\Abilities\Abilities;
 use WP2FA\Admin\Helpers\WP_Helper;
 
 if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Render' ) ) {
@@ -24,6 +25,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Render' ) ) {
 
 		/**
 		 * Render the settings
+		 *
+		 * @since 4.3.0
 		 */
 		public static function render() {
 			if ( ! current_user_can( 'manage_options' ) ) {
@@ -176,12 +179,28 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Render' ) ) {
 				),
 			);
 
+			if ( Abilities::is_supported() ) {
+				$settings_tabs = array(
+					'generic-settings' => $settings_tabs['generic-settings'],
+					'ai-mcp'           => array(
+						'url'            => add_query_arg( array( 'page' => 'wp-2fa-settings', 'tab' => 'ai-mcp' ), network_admin_url( 'admin.php' ) ),
+						'name'           => \esc_html__( 'AI MCP & API Access', 'wp-2fa' ),
+						'default'        => false,
+						'class'          => Settings_Page_General::class,
+						'method'         => 'render_abilities',
+						'network_action' => 'update_wp2fa_network_options',
+					),
+				) + $settings_tabs;
+			}
+
 			/**
 			* Filter: `Settings tabs`
 			*
 			* Gives an option for third parties to alter the plugin settings page
 			*
 			* @param array $settings_tabs – Settings tabs.
+			*
+			* @since 4.3.0
 			*/
 			return \apply_filters( WP_2FA_PREFIX . 'settings_tabs', $settings_tabs );
 		}

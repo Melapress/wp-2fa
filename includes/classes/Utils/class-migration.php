@@ -17,6 +17,7 @@ use WP2FA\Utils\Abstract_Migration;
 use WP2FA\Utils\User_Utils;
 use WP2FA\Utils\Settings_Utils;
 use WP2FA\Admin\Helpers\WP_Helper;
+use WP2FA\Authenticator\Application_Passwords;
 
 defined( 'ABSPATH' ) || exit; // Exit if accessed directly.
 
@@ -858,6 +859,16 @@ if ( ! class_exists( '\WP2FA\Utils\Migration' ) ) {
 
 			// Neither: leave the option unset so a genuinely fresh install still
 			// lands on the unified licence form, which is the intended entry point.
+		}
+
+		/**
+		 * Remove the obsolete Application Password restriction flag.
+		 *
+		 * @return void
+		 * @since 4.4.0
+		 */
+		protected static function migrate_up_to_440() {
+			Settings_Utils::delete_option( Application_Passwords::LEGACY_RESTRICTION_OPTION );
 		}
 
 

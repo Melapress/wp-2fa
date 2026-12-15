@@ -22,6 +22,8 @@ use WP2FA\Utils\Abstract_Migration;
 if ( ! class_exists( '\WP2FA\Admin\Plugin_Updated_Notice' ) ) {
 	/**
 	 * Plugin_Updated_Notice - Class for displaying notices to our users.
+	 *
+	 * @since 4.3.0
 	 */
 	class Plugin_Updated_Notice {
 

@@ -15,7 +15,6 @@ namespace WP2FA\Passkeys;
 
 use WP2FA\Passkeys\API_Signin;
 use WP2FA\Passkeys\API_Register;
-use WP2FA\Admin\Controllers\Endpoints;
 
 defined( 'ABSPATH' ) || exit; // Exit if accessed directly.
 
@@ -37,6 +36,7 @@ if ( ! class_exists( '\WP2FA\Passkeys\PassKeys_Endpoints' ) ) {
 		 * @var array
 		 *
 		 * @since 3.0.0
+		 * @since 4.4.0 Require a browser session for passkey management.
 		 */
 		public static $endpoints = array(
 			self::class => array(
@@ -52,8 +52,8 @@ if ( ! class_exists( '\WP2FA\Passkeys\PassKeys_Endpoints' ) ) {
 									'callback' => 'register_request_action',
 								),
 								'checkPermissions' => array(
-									Endpoints::class,
-									'check_permissions',
+									self::class,
+									'check_browser_session',
 								),
 								'showInIndex'      => false,
 							),
@@ -65,8 +65,8 @@ if ( ! class_exists( '\WP2FA\Passkeys\PassKeys_Endpoints' ) ) {
 									'callback' => 'register_response_action',
 								),
 								'checkPermissions' => array(
-									Endpoints::class,
-									'check_permissions',
+									self::class,
+									'check_browser_session',
 								),
 								'showInIndex'      => true,
 							),
@@ -78,8 +78,8 @@ if ( ! class_exists( '\WP2FA\Passkeys\PassKeys_Endpoints' ) ) {
 									'callback' => 'register_revoke_action',
 								),
 								'checkPermissions' => array(
-									Endpoints::class,
-									'check_permissions',
+									self::class,
+									'check_browser_session',
 								),
 								'showInIndex'      => false,
 							),
@@ -91,8 +91,8 @@ if ( ! class_exists( '\WP2FA\Passkeys\PassKeys_Endpoints' ) ) {
 									'callback' => 'register_enable_action',
 								),
 								'checkPermissions' => array(
-									Endpoints::class,
-									'check_permissions',
+									self::class,
+									'check_browser_session',
 								),
 								'showInIndex'      => false,
 							),
@@ -147,6 +147,36 @@ if ( ! class_exists( '\WP2FA\Passkeys\PassKeys_Endpoints' ) ) {
 				),
 			),
 		);
+
+		/**
+		 * Allow passkey management from the account's authenticated WordPress browser session.
+		 *
+		 * @param \WP_REST_Request $request Passkey management request.
+		 * @return bool|\WP_Error Whether the account may use the management route.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function check_browser_session( \WP_REST_Request $request ) {
+			if ( ! \current_user_can( 'read' ) ) {
+				return false;
+			}
+
+			$nonce = $request->get_header( 'X-WP-Nonce' ) ?? $request->get_param( '_wpnonce' );
+			if (
+				\rest_get_authenticated_app_password()
+				|| ! is_string( $nonce )
+				|| ! \wp_verify_nonce( $nonce, 'wp_rest' )
+				|| \get_current_user_id() !== \wp_validate_auth_cookie( '', 'logged_in' )
+			) {
+				return new \WP_Error(
+					'wp2fa_passkey_browser_session_required',
+					\__( 'Sign in to WordPress in your browser to manage passkeys.', 'wp-2fa' ),
+					array( 'status' => 403 )
+				);
+			}
+
+			return true;
+		}
 
 		/**
 		 * Inits all the endpoints from given structure

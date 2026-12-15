@@ -334,6 +334,8 @@ use WP2FA\Admin\Helpers\ManageWP_Guard;
 		</div>
 	</div>
 
+	<?php require __DIR__ . '/partials/application-passwords.php'; ?>
+
 	<style>
 		#select_verification_method_wrap.rest-section-disabled {
 			opacity: 0.5;

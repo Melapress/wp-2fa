@@ -107,13 +107,14 @@ async function authenticate( nonce) {
 
 		/*
 		 * A failed attempt spends the transaction, so the server hands back its
-		 * replacement. Without taking it, the next attempt - the right code
-		 * included - goes out with the spent nonce and is refused.
+		 * replacement. The verification and method switch forms share that nonce.
 		 */
 		const freshNonce = response.login_nonce || ( response.data && response.data.login_nonce );
 		const nonceField = document.getElementById('wp-auth-nonce');
-		if ( freshNonce && nonceField ) {
-			nonceField.value = freshNonce;
+		if ( freshNonce && nonceField && login_nonce === nonceField.value ) {
+			document.querySelectorAll('#wp-auth-nonce, .wp-2fa-method-switch [name="wp-auth-nonce"]').forEach((field) => {
+				field.value = freshNonce;
+			});
 		}
 
 		if (!res.ok || true !== response.status) {
@@ -176,20 +177,22 @@ function showError(message, recoverable = true) {
 	}
 
 
-	if ( document.getElementById('login_error') ) {
-		document.getElementById('login_error').textContent = message;
-	} else {
-
-		// Create Error element if not exists.
-		const errorElement = document.createElement('div');
-		errorElement.id = 'login_error';
-		errorElement.className = 'notice notice-error';
-		errorElement.textContent = message;
-		errorElement.style.cssText = 'font-weight: bold;';
-
-		// Add error element before login form.
-		loginForm.parentNode.insertBefore(errorElement, loginForm);
+	let errorNotice = document.getElementById('login_error');
+	if (!errorNotice) {
+		errorNotice = document.createElement('div');
+		errorNotice.id = 'login_error';
+		loginForm.parentNode.insertBefore(errorNotice, loginForm);
 	}
+	errorNotice.classList.add('notice', 'notice-error');
+	errorNotice.setAttribute('role', 'alert');
+
+	const paragraph = document.createElement('p');
+	const errorText = document.createElement('strong');
+	errorText.className = 'wp-2fa-error-msg';
+	errorText.textContent = message;
+	paragraph.appendChild(errorText);
+	errorNotice.textContent = '';
+	errorNotice.appendChild(paragraph);
 
 	loginForm.classList.add('shake');
 	if (recoverable) {

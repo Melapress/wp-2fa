@@ -59,6 +59,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys' ) ) {
 		 * WP_2FA_URL is plugin_dir_url(), which core already normalises to forward
 		 * slashes via wp_normalize_path(), so this simply makes the other half of
 		 * the concatenation agree with it.
+		 *
+		 * @since 4.3.0
 		 */
 		public const PASSKEY_DIR = 'includes/classes/Admin/Methods/passkeys';
 
@@ -272,10 +274,15 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys' ) ) {
 						'cancelLabel'         => \esc_html__( 'Cancel and back', 'wp-2fa' ),
 						'usbLabel'            => \esc_html__( 'Add a USB Security Key', 'wp-2fa' ),
 						'passkeyLabel'        => \esc_html__( 'Add a Passkey', 'wp-2fa' ),
-						'successTitle'        => \esc_html__( 'Passkey Added!', 'wp-2fa' ),
-						'successDescription'  => \esc_html__( 'The passkey has been added successfully. Give it a name or leave for auto-generated name.', 'wp-2fa' ),
+						'nameTitle'           => \__( 'Name your passkey', 'wp-2fa' ),
+						'nameDescription'     => \__( 'Choose a name so you can identify this passkey later, or leave it blank for an automatically generated name.', 'wp-2fa' ),
 						'namePlaceholder'     => \esc_html__( 'Passkey name', 'wp-2fa' ),
-						'submitLabel'         => \esc_html__( 'Continue', 'wp-2fa' ),
+						'submitLabel'         => \__( 'Save passkey', 'wp-2fa' ),
+						'savingLabel'         => \__( 'Saving passkey…', 'wp-2fa' ),
+						'saveError'           => \__( 'Could not save your passkey.', 'wp-2fa' ),
+						'saveRetry'           => \__( 'Start passkey setup again to retry.', 'wp-2fa' ),
+						'saveUnconfirmed'     => \__( 'We could not confirm whether your passkey was saved. Reload the page to check before trying again.', 'wp-2fa' ),
+						'reloadLabel'         => \__( 'Reload page', 'wp-2fa' ),
 						'nameValidationError' => \esc_html__( 'Only letters, numbers, dashes, underscores, and spaces allowed.', 'wp-2fa' ),
 					)
 				);
@@ -756,10 +763,10 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys' ) ) {
 		public static function before_settings_save( array $settings ): array {
 			$stored_policy_settings = WP2FA::get_policy_settings();
 
-			if ( ! $settings[ self::POLICY_SETTINGS_NAME . '_certain_roles' ] && isset( $stored_policy_settings[ self::POLICY_SETTINGS_NAME . '_certain_roles' ] ) ) {
+			if ( empty( $settings[ self::POLICY_SETTINGS_NAME . '_certain_roles' ] ) && isset( $stored_policy_settings[ self::POLICY_SETTINGS_NAME . '_certain_roles' ] ) ) {
 				$settings[ self::POLICY_SETTINGS_NAME . '_certain_roles' ] = $stored_policy_settings[ self::POLICY_SETTINGS_NAME . '_certain_roles' ];
 			}
-			if ( ! $settings[ self::POLICY_SETTINGS_NAME ] && isset( $stored_policy_settings[ self::POLICY_SETTINGS_NAME ] ) ) {
+			if ( empty( $settings[ self::POLICY_SETTINGS_NAME ] ) && isset( $stored_policy_settings[ self::POLICY_SETTINGS_NAME ] ) ) {
 				$settings[ self::POLICY_SETTINGS_NAME ] = $stored_policy_settings[ self::POLICY_SETTINGS_NAME ];
 			}
 

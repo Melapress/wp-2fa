@@ -33,6 +33,8 @@ if ( ! class_exists( '\\WP2FA\\Passkeys\\Pending_2FA_Helper' ) ) {
 	class Pending_2FA_Helper {
 		/**
 		 * Transient key prefix used to store pending 2FA state.
+		 *
+		 * @since 4.3.0
 		 */
 		public const TRANSIENT_PREFIX = 'wp_2fa_signin_pending_';
 
@@ -54,6 +56,8 @@ if ( ! class_exists( '\\WP2FA\\Passkeys\\Pending_2FA_Helper' ) ) {
 		 * User ID for which the captured token was issued.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		private static $issued_user_id = 0;
 
@@ -148,13 +152,25 @@ if ( ! class_exists( '\\WP2FA\\Passkeys\\Pending_2FA_Helper' ) ) {
 			return '' !== $current && \hash_equals( $stored, $current );
 		}
 
-		/** A passkey on its own completes authentication. */
+		/**
+		 * A passkey on its own completes authentication.
+		 *
+		 * @since 4.3.0
+		 */
 		public const OUTCOME_ADMIT = 'admit';
 
-		/** A second factor is owed, and the user has one to answer with. */
+		/**
+		 * A second factor is owed, and the user has one to answer with.
+		 *
+		 * @since 4.3.0
+		 */
 		public const OUTCOME_CHALLENGE = 'challenge';
 
-		/** A second factor is owed and the user has none, so there is nothing to admit them on. */
+		/**
+		 * A second factor is owed and the user has none, so there is nothing to admit them on.
+		 *
+		 * @since 4.3.0
+		 */
 		public const OUTCOME_REFUSE = 'refuse';
 
 		/**
@@ -228,6 +244,7 @@ if ( ! class_exists( '\\WP2FA\\Passkeys\\Pending_2FA_Helper' ) ) {
 		 *
 		 * @param int $user_id User ID.
 		 *
+		 * @param string $fingerprint Optional session fingerprint.
 		 * @return string Transient key.
 		 *
 		 * @since 3.1.0
@@ -360,6 +377,7 @@ if ( ! class_exists( '\\WP2FA\\Passkeys\\Pending_2FA_Helper' ) ) {
 		 *
 		 * @param int $user_id User ID.
 		 *
+		 * @param bool $force Whether to also clear the unscoped record.
 		 * @since 3.1.0
 		 */
 		public static function clear_pending( int $user_id, bool $force = false ): void {

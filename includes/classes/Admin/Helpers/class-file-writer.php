@@ -134,6 +134,8 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\File_Writer' ) ) {
 		 * Failure leaves the config file intact and can be repaired manually.
 		 *
 		 * @return bool
+		 *
+		 * @since 4.3.0
 		 */
 		public static function remove_secret_key(): bool {
 			$file = self::get_wp_config_file_path();
@@ -159,6 +161,8 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\File_Writer' ) ) {
 		 * @param string $file     Config path, possibly a symlink.
 		 * @param string $contents Complete replacement contents.
 		 * @return bool
+		 *
+		 * @since 4.3.0
 		 */
 		private static function write_config_file( string $file, string $contents ): bool {
 			$target = realpath( $file );
@@ -226,7 +230,7 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\File_Writer' ) ) {
 		 * @param string  $contents - The contents of the file to write.
 		 * @param boolean $append - Append the contents of the file or overwrite.
 		 *
-		 * @return mixed
+		 * @return bool Whether the file was written successfully.
 		 *
 		 * @since 2.4.0
 		 */
@@ -940,6 +944,7 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\File_Writer' ) ) {
 		 *
 		 * @param string $modification - The modification to add to the wp-config.php file.
 		 *
+		 * @param string|null $contents Optional file contents to use instead of reading from disk.
 		 * @return bool
 		 */
 		private static function write_wp_config( $modification, $contents = null ) {
@@ -954,6 +959,7 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\File_Writer' ) ) {
 		 * @param string $file - The name of the file to update.
 		 * @param string $modification - The modification to be added to the file.
 		 *
+		 * @param string|null $contents_override Optional file contents to use instead of reading from disk.
 		 * @return boolean
 		 *
 		 * @since 2.4.0

@@ -35,12 +35,18 @@ use WP2FA\Admin\SettingsPages\Settings_Page_White_Labeling_New;
 if ( ! class_exists( '\WP2FA\Admin\Settings_Page' ) ) {
 	/**
 	 * Class for handling settings
+	 *
+	 * @since 4.3.0
 	 */
 	class Settings_Page {
 
 		const TOP_MENU_SLUG = 'wp-2fa-policies';
 
-		/** Check authorization at the save boundary, including the settings owner. */
+		/**
+		 * Check authorization at the save boundary, including the settings owner.
+		 *
+		 * @since 4.3.0
+		 */
 		public static function can_manage_settings(): bool {
 			if ( ! \current_user_can( \is_multisite() ? 'manage_network_options' : 'manage_options' ) ) {
 				return false;
@@ -130,7 +136,11 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Page' ) ) {
 			exit;
 		}
 
-		/** Keep submenu screen IDs independent of translations and notification badges. */
+		/**
+		 * Keep submenu screen IDs independent of translations and notification badges.
+		 *
+		 * @since 4.3.0
+		 */
 		private static function stabilize_menu_hook(): void {
 			global $admin_page_hooks;
 			$admin_page_hooks[ self::TOP_MENU_SLUG ] = 'wp-2fa';
@@ -138,6 +148,8 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Page' ) ) {
 
 		/**
 		 * Create admin menu entry and settings page
+		 *
+		 * @since 4.3.0
 		 */
 		public static function create_settings_admin_menu() {
 			$use_new_interface = self::is_new_interface_enabled();
@@ -318,6 +330,8 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Page' ) ) {
 
 		/**
 		 * Create admin menu entry and settings page
+		 *
+		 * @since 4.3.0
 		 */
 		public static function create_settings_admin_menu_multisite() {
 			$use_new_interface = self::is_new_interface_enabled();
@@ -453,6 +467,8 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Page' ) ) {
 		 * @param int $user_id user ID.
 		 *
 		 * @return boolean
+		 *
+		 * @since 4.3.0
 		 */
 		public static function send_account_unlocked_email( $user_id ) {
 			// Bail if the user has not enabled this email.
@@ -479,6 +495,8 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Page' ) ) {
 
 		/**
 		 * Hide settings menu item
+		 *
+		 * @since 4.3.0
 		 */
 		public static function hide_settings() {
 			$user = wp_get_current_user();
@@ -549,6 +567,8 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Page' ) ) {
 		 *
 		 * @return array
 		 * @throws \Freemius_Exception - freemius exception.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function add_plugin_action_links( $links ) {
 			// add link to the external free trial page in free version and also in premium version if license is not active.
@@ -604,6 +624,8 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Page' ) ) {
 
 		/**
 		 * Handle saving email options to the network main site options.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function update_wp2fa_network_email_options() {
 			Settings_Page_Email::update_wp2fa_network_options();
@@ -633,6 +655,9 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Page' ) ) {
 
 		/**
 		 * These are used instead of add_settings_error which in a network site. Used to show if settings have been updated or failed.
+		 *
+		 * @since 4.3.0
+		 * @since 4.4.0 Show any additional message accompanying a successful update.
 		 */
 		public static function settings_saved_network_admin_notice() {
 			$transient_key = 'wp_2fa_notice_' . \get_current_user_id();
@@ -651,6 +676,9 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Page' ) ) {
 				?>
 			<div class="notice notice-success is-dismissible wp-2fa-admin-notice">
 				<p><?php \esc_html_e( '2FA Settings Updated', 'wp-2fa' ); ?></p>
+				<?php if ( '' !== $message ) { ?>
+					<p><?php echo \esc_html( $message ); ?></p>
+				<?php } ?>
 				<button type="button" class="notice-dismiss">
 					<span class="screen-reader-text"><?php \esc_html_e( 'Dismiss this notice.', 'wp-2fa' ); ?></span>
 				</button>
@@ -726,6 +754,8 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Page' ) ) {
 		 * @param WP_Post $post - the WP post.
 		 *
 		 * @return array
+		 *
+		 * @since 4.3.0
 		 */
 		public static function add_display_post_states( $post_states, $post ) {
 			if ( ! empty( WP2FA::get_wp2fa_setting( 'custom-user-page-id' ) ) ) {
@@ -745,6 +775,8 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Page' ) ) {
 		 * @param string $message Message contents.
 		 *
 		 * @return bool Whether the email contents were sent successfully.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function send_email( $recipient_email, $subject, $message ) {
 

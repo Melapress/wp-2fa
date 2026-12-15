@@ -766,6 +766,10 @@
     background-color: var(--bg-light);
 }
 
+summary.provider-summary::-webkit-details-marker {
+    display: none;
+}
+
 .provider-name {
     font-size: 16px;
     font-weight: 500;
@@ -786,7 +790,8 @@
     transform-origin: center;
 }
 
-.provider-item.open .provider-arrow {
+.provider-item.open .provider-arrow,
+.provider-item[open] .provider-arrow {
     transform: rotate(180deg);
 }
 
@@ -798,7 +803,8 @@
     /* border-top: 1px solid var(--border-card); */
 }
 
-.provider-item.open .provider-content {
+.provider-item.open .provider-content,
+.provider-item[open] .provider-content {
     display: block;
 }
 
@@ -940,6 +946,74 @@
 
 .notice-tip strong::after {
     content: ': ';
+}
+
+#wp2fa-abilities-settings .settings-control {
+    gap: 12px;
+    min-width: 0;
+}
+
+#wp2fa-abilities-settings .wp2fa-ability-help {
+    margin: 0;
+    /* Checkbox width, label gap, and WordPress's checkbox margin. */
+    margin-inline-start: 34px;
+    overflow-wrap: anywhere;
+}
+
+.wp2fa-abilities-catalogue {
+    margin: 20px 0;
+    padding: 16px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+}
+
+.wp2fa-abilities-catalogue.notice-tip {
+    background: var(--bg-light, #f6f7f7);
+}
+
+.wp2fa-abilities-catalogue .section-sub-title {
+    margin: 0 0 8px;
+}
+
+.wp2fa-abilities-catalogue .widefat {
+    border: 0;
+    box-shadow: none;
+}
+
+.wp2fa-abilities-catalogue .widefat :is(th, td) {
+    padding: 8px;
+    border-bottom: 1px solid var(--border-color);
+    vertical-align: middle;
+}
+
+.wp2fa-abilities-catalogue .widefat :is(th, td):first-child {
+    width: 100%;
+    padding-inline-start: 0;
+}
+
+.wp2fa-abilities-catalogue .wp2fa-ability-name {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.wp2fa-abilities-catalogue .dashicons {
+    flex-shrink: 0;
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+}
+
+.wp2fa-abilities-catalogue .dashicons-yes {
+    color: var(--blue-color);
+}
+
+.wp2fa-abilities-catalogue li .dashicons {
+    margin-inline-end: 8px;
+}
+
+.wp2fa-abilities-catalogue :is(p, ul):last-child {
+    margin-bottom: 0;
 }
 
 /* ── Test-email-delivery card ────────────────────────────── */
@@ -1839,6 +1913,11 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+}
+
+.mp-sidebar:not(.mp-sidebar-show-abilities) .mp-sidebar-abilities-card,
+.mp-sidebar-show-abilities .mp-sidebar-standard-card {
+    display: none;
 }
 
 .mp-sidebar-card {

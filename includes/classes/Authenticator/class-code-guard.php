@@ -61,6 +61,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Code_Guard' ) ) {
 		 * login attempt, which arrive within seconds of each other. It is
 		 * deliberately far shorter than the code's own lifetime, and the
 		 * "Resend code" button bypasses it, so a user is never left waiting.
+		 *
+		 * @since 4.3.0
 		 */
 		private const DEFAULT_DEBOUNCE = 60;
 
@@ -70,6 +72,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Code_Guard' ) ) {
 		 * Releases before 4.2.0 stored a boolean here. Such a marker reads as 1,
 		 * which is treated as "sent long ago" — the safe direction, since the
 		 * worst case is one extra code during the upgrade.
+		 *
+		 * @since 4.3.0
 		 */
 		private const EARLIEST_TIMESTAMP = 946684800;
 
@@ -100,6 +104,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Code_Guard' ) ) {
 		 * @param string   $provider SMS provider.
 		 * @param string   $phone    Destination being verified.
 		 * @return string
+		 *
+		 * @since 4.3.0
 		 */
 		public static function issue_sms_setup_code( \WP_User $user, string $provider, string $phone ): string {
 			$token = (string) random_int( 100000, 999999 );
@@ -122,6 +128,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Code_Guard' ) ) {
 		 * @param \WP_User $user     Account being enrolled.
 		 * @param string   $provider SMS provider.
 		 * @param string   $token    Code whose delivery failed.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function clear_sms_setup_code( \WP_User $user, string $provider, string $token ): void {
 			$key    = 'wp_2fa_sms_setup_' . $provider;
@@ -139,6 +147,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Code_Guard' ) ) {
 		 * @param string   $phone    Submitted destination.
 		 * @param string   $token    Submitted code.
 		 * @return bool
+		 *
+		 * @since 4.3.0
 		 */
 		public static function consume_sms_setup_code( \WP_User $user, string $provider, string $phone, string $token ): bool {
 			$key    = 'wp_2fa_sms_setup_' . $provider;
@@ -159,10 +169,63 @@ if ( ! class_exists( '\WP2FA\Authenticator\Code_Guard' ) ) {
 			return (bool) \delete_user_meta( $user->ID, $key, $attempt );
 		}
 
-		/** Cleanup hook for the network-wide SMS setup quotas. */
+		/**
+		 * Cleanup hook for network-wide code quotas.
+		 *
+		 * @since 4.3.0
+		 * @since 4.4.0 Also removes expired email setup and password reset verification quotas.
+		 */
 		public const SMS_SETUP_CLEANUP_HOOK = 'wp_2fa_sms_setup_quota_cleanup';
 
-		private const SMS_SETUP_QUOTA_PREFIX = 'wp_2fa_sms_setup_quota_';
+		/**
+		 * Existing storage prefix for SMS and email code quotas.
+		 *
+		 * @since 4.4.0
+		 */
+		public const QUOTA_PREFIX = 'wp_2fa_sms_setup_quota_';
+
+		/**
+		 * Reserve a setup email code attempt across code resends and recipient changes.
+		 *
+		 * @param \WP_User $user        Account being enrolled.
+		 * @param string   $transaction Verified enrollment session token, if available.
+		 * @return bool Whether the code may be verified.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function reserve_setup_email_verification( \WP_User $user, string $transaction ): bool {
+			if ( $user->ID <= 0 ) {
+				return false;
+			}
+			self::schedule_quota_cleanup();
+			$session = hash_hmac( 'sha256', $transaction, \wp_salt( 'auth' ) );
+			return self::spend_quota_bucket( 'email_session_' . $user->ID . '_' . $session, 5, 15 * MINUTE_IN_SECONDS )
+				&& self::spend_quota_bucket( 'email_user_' . $user->ID, 10, 15 * MINUTE_IN_SECONDS );
+		}
+
+		/**
+		 * Reserve a reset code attempt for the source, verified challenge and account.
+		 *
+		 * Each window starts at the first attempt for its scope. An individual source
+		 * has five attempts and leaves room for another source under the account limit.
+		 *
+		 * @param \WP_User $user    Account being verified.
+		 * @param string   $nonce   Verified browser or legacy challenge.
+		 * @param string   $address Canonical client address bytes, or empty when unavailable.
+		 * @return bool Whether the code may be verified.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function reserve_password_reset_verification( \WP_User $user, string $nonce, string $address ): bool {
+			self::schedule_quota_cleanup();
+			$window    = 15 * MINUTE_IN_SECONDS;
+			$salt      = \wp_salt( 'auth' );
+			$source    = hash_hmac( 'sha256', $address, $salt );
+			$challenge = hash_hmac( 'sha256', $nonce, $salt );
+			return self::spend_quota_bucket( 'reset_source_' . $source . '_' . $user->ID, 5, $window )
+				&& self::spend_quota_bucket( 'reset_challenge_' . $challenge . '_' . $user->ID, 5, $window )
+				&& self::spend_quota_bucket( 'reset_user_' . $user->ID, 10, $window );
+		}
 
 		/**
 		 * Reserve quota before generating a setup code or contacting a paid SMS service.
@@ -173,6 +236,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Code_Guard' ) ) {
 		 * @param \WP_User $user  The account setting up SMS.
 		 * @param string   $phone Destination phone number.
 		 * @return bool Whether a provider request may be made.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function reserve_setup_sms( \WP_User $user, string $phone ): bool {
 			$number = preg_replace( '/[\s().-]+/', '', $phone );
@@ -180,66 +245,105 @@ if ( ! class_exists( '\WP2FA\Authenticator\Code_Guard' ) ) {
 				return false;
 			}
 			$destination = hash_hmac( 'sha256', ltrim( $number, '+' ), \wp_salt( 'auth' ) );
+			self::schedule_quota_cleanup();
+			/**
+			 * Filters the maximum attempted SMS setup sends per network per hour.
+			 *
+			 * @since 4.3.0
+			 */
+			$site_limit = max( 1, (int) \apply_filters( WP_2FA_PREFIX . 'sms_setup_hourly_limit', 100 ) );
+			return self::spend_quota_bucket( 'cooldown_user_' . $user->ID, 1, MINUTE_IN_SECONDS )
+				&& self::spend_quota_bucket( 'cooldown_number_' . $destination, 1, MINUTE_IN_SECONDS )
+				&& self::spend_quota_bucket( 'user_' . $user->ID, 5, 15 * MINUTE_IN_SECONDS )
+				&& self::spend_quota_bucket( 'number_' . $destination, 5, 15 * MINUTE_IN_SECONDS )
+				&& self::spend_quota_bucket( 'site', $site_limit, HOUR_IN_SECONDS );
+		}
+
+		/**
+		 * Schedule cleanup for expired code quotas.
+		 *
+		 * @since 4.4.0
+		 */
+		private static function schedule_quota_cleanup(): void {
 			if ( ! \wp_next_scheduled( self::SMS_SETUP_CLEANUP_HOOK ) ) {
 				\wp_schedule_single_event( time() + HOUR_IN_SECONDS, self::SMS_SETUP_CLEANUP_HOOK );
 			}
-			/** Filters the maximum attempted SMS setup sends per network per hour. */
-			$site_limit = max( 1, (int) \apply_filters( WP_2FA_PREFIX . 'sms_setup_hourly_limit', 100 ) );
-			return self::spend_sms_bucket( 'cooldown_user_' . $user->ID, 1, MINUTE_IN_SECONDS )
-				&& self::spend_sms_bucket( 'cooldown_number_' . $destination, 1, MINUTE_IN_SECONDS )
-				&& self::spend_sms_bucket( 'user_' . $user->ID, 5, 15 * MINUTE_IN_SECONDS )
-				&& self::spend_sms_bucket( 'number_' . $destination, 5, 15 * MINUTE_IN_SECONDS )
-				&& self::spend_sms_bucket( 'site', $site_limit, HOUR_IN_SECONDS );
 		}
 
-		/** The main site's unique option names serialize concurrent sends across a network. */
-		private static function sms_options_table(): string {
+		/**
+		 * The main site's unique option names serialize concurrent requests across a network.
+		 *
+		 * @since 4.4.0
+		 */
+		private static function quota_options_table(): string {
 			global $wpdb;
 			return \is_multisite() ? $wpdb->get_blog_prefix( \get_main_site_id() ) . 'options' : $wpdb->options;
 		}
 
-		/** Atomically reserve one slot in a rolling quota window, failing closed on DB errors. */
-		private static function spend_sms_bucket( string $scope, int $limit, int $window ): bool {
+		/**
+		 * Reserve one slot in a window starting at the first attempt, on the database writer.
+		 *
+		 * @param string $scope Identifies the quota bucket.
+		 * @param int    $limit Maximum requests allowed in the window.
+		 * @param int    $window Window duration in seconds.
+		 *
+		 * @since 4.4.0
+		 */
+		private static function spend_quota_bucket( string $scope, int $limit, int $window ): bool {
 			global $wpdb;
-			$table   = self::sms_options_table();
-			$key     = self::SMS_SETUP_QUOTA_PREFIX . $scope;
+			$table   = self::quota_options_table();
+			$key     = self::QUOTA_PREFIX . $scope;
 			$now     = time();
 			$expires = $now + $window;
-			$written = $wpdb->query(
-				$wpdb->prepare(
-					"INSERT INTO $table (option_name, option_value, autoload) VALUES (%s, %s, 'no') ON DUPLICATE KEY UPDATE option_value = IF(CAST(SUBSTRING_INDEX(option_value, ':', 1) AS UNSIGNED) <= %d, %s, CONCAT(SUBSTRING_INDEX(option_value, ':', 1), ':', LEAST(CAST(SUBSTRING_INDEX(option_value, ':', -1) AS UNSIGNED) + 1, %d)))", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted WordPress table name.
-					$key,
-					$expires . ':1',
-					$now,
-					$expires . ':1',
-					min( PHP_INT_MAX - 1, $limit ) + 1
-				)
+			$renew   = $wpdb->prepare(
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
+				"UPDATE $table
+				 SET option_value = IF(CAST(SUBSTRING_INDEX(option_value, ':', 1) AS UNSIGNED) <= %d, %s,
+				     CONCAT(SUBSTRING_INDEX(option_value, ':', 1), ':', CAST(SUBSTRING_INDEX(option_value, ':', -1) AS UNSIGNED) + 1))
+				 WHERE option_name = %s AND (CAST(SUBSTRING_INDEX(option_value, ':', 1) AS UNSIGNED) <= %d
+				     OR CAST(SUBSTRING_INDEX(option_value, ':', -1) AS UNSIGNED) < %d)",
+				$now,
+				$expires . ':1',
+				$key,
+				$now,
+				$limit
 			);
-			if ( false === $written ) {
-				return false;
+			// Renew before inserting so a row already removed by cleanup can be recreated.
+			$updated = $wpdb->query( $renew ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+			if ( 0 !== $updated ) {
+				return 1 === $updated;
 			}
-			$value = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM $table WHERE option_name = %s", $key ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted WordPress table name.
-			if ( ! is_string( $value ) || ! preg_match( '/^[0-9]+:[0-9]+$/D', $value ) ) {
-				return false;
+
+			$inserted = $wpdb->query(
+				$wpdb->prepare( "INSERT IGNORE INTO $table (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $key, $expires . ':1' ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
+			);
+			if ( 0 !== $inserted ) {
+				return 1 === $inserted;
 			}
-			list( $until, $count ) = explode( ':', $value );
-			return (int) $until > $now && (int) $count > 0 && (int) $count <= $limit;
+
+			// Another verifier may have created the row between the update and the insert.
+			return 1 === $wpdb->query( $renew ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
 		}
 
-		/** Remove expired quota rows, including hashed destinations that are no longer used. */
+		/**
+		 * Remove expired quota rows, including hashed destinations that are no longer used.
+		 *
+		 * @since 4.3.0
+		 * @since 4.4.0 Also removes expired email setup and password reset verification quotas.
+		 */
 		public static function cleanup_setup_sms_quotas(): void {
 			global $wpdb;
-			$table = self::sms_options_table();
+			$table = self::quota_options_table();
 			$wpdb->query(
 				$wpdb->prepare(
 					"DELETE FROM $table WHERE option_name LIKE %s AND CAST(SUBSTRING_INDEX(option_value, ':', 1) AS UNSIGNED) <= %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted WordPress table name.
-					$wpdb->esc_like( self::SMS_SETUP_QUOTA_PREFIX ) . '%',
+					$wpdb->esc_like( self::QUOTA_PREFIX ) . '%',
 					time()
 				)
 			);
-			$remaining = $wpdb->get_var( $wpdb->prepare( "SELECT option_id FROM $table WHERE option_name LIKE %s LIMIT 1", $wpdb->esc_like( self::SMS_SETUP_QUOTA_PREFIX ) . '%' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted WordPress table name.
-			if ( null !== $remaining && ! \wp_next_scheduled( self::SMS_SETUP_CLEANUP_HOOK ) ) {
-				\wp_schedule_single_event( time() + HOUR_IN_SECONDS, self::SMS_SETUP_CLEANUP_HOOK );
+			$remaining = $wpdb->get_var( $wpdb->prepare( "SELECT option_id FROM $table WHERE option_name LIKE %s LIMIT 1", $wpdb->esc_like( self::QUOTA_PREFIX ) . '%' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted WordPress table name.
+			if ( null !== $remaining ) {
+				self::schedule_quota_cleanup();
 			}
 		}
 
@@ -370,14 +474,16 @@ if ( ! class_exists( '\WP2FA\Authenticator\Code_Guard' ) ) {
 		 * logged without the code itself, and dispatch_failed() reports it for
 		 * the rest of the request so the screen can say so.
 		 *
-		 * @param callable          $sender - Dispatches the code.
-		 * @param int|\WP_User|null $user   - The user the code is for.
+		 * @param callable          $sender    Dispatches the code.
+		 * @param int|\WP_User|null $user      The user the code is for.
+		 * @param bool              $mark_sent Whether to update the legacy per-user delivery marker.
 		 *
 		 * @return mixed The sender's result on success; false or a WP_Error on failure.
 		 *
 		 * @since 4.2.0
+		 * @since 4.4.0 Allow callers with scoped delivery records to skip the legacy marker.
 		 */
-		public static function dispatch( callable $sender, $user = null ) {
+		public static function dispatch( callable $sender, $user = null, bool $mark_sent = true ) {
 			try {
 				$result = $sender();
 			} catch ( \Throwable $e ) {
@@ -386,7 +492,9 @@ if ( ! class_exists( '\WP2FA\Authenticator\Code_Guard' ) ) {
 
 			if ( self::succeeded( $result ) ) {
 				self::$dispatch_failed = false;
-				self::mark_sent( $user );
+				if ( $mark_sent ) {
+					self::mark_sent( $user );
+				}
 
 				return $result;
 			}

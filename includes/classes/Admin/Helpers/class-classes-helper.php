@@ -25,6 +25,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 if ( ! class_exists( '\WP2FA\Admin\Helpers\Classes_Helper' ) ) {
 	/**
 	 * Responsible for the proper class loading.
+	 *
+	 * @since 4.3.0
 	 */
 	class Classes_Helper {
 		/**

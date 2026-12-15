@@ -206,15 +206,16 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Policies' ) ) {
 			}
 		}
 		/**
-		 * A list of user logins, from either shape the setting has been stored in.
+		 * Normalize a user or role list from either supported storage format.
 		 *
-		 * @param mixed $value An array of logins, a comma separated string, or empty.
+		 * @param mixed $value An array, a comma-separated string, or empty.
 		 *
 		 * @return string[]
 		 *
 		 * @since 4.2.0
+		 * @since 4.4.0 Exposed normalization for the policy abilities, including role lists.
 		 */
-		private static function login_list( $value ): array {
+		public static function normalize_policy_list( $value ): array {
 			if ( \is_string( $value ) ) {
 				$value = explode( ',', $value );
 			}
@@ -237,7 +238,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Policies' ) ) {
 		 * @since 2.0.0
 		 */
 		public static function validate_and_sanitize( $input ) {
-			Debugging::log( 'The following settings will be processed (Policy): ' . "\n" . \wp_json_encode( $input ) );
+			Debugging::log( 'Validating WP 2FA Policy settings.' );
 
 			/*
 			 * Adds the ability to check the referer and act accordingly.
@@ -541,8 +542,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Policies' ) ) {
 				 * through the same routine every other removal uses.
 				 */
 				$newly_excluded = array_diff(
-					self::login_list( $output['excluded_users'] ?? array() ),
-					self::login_list( WP2FA::get_wp2fa_setting( 'excluded_users' ) )
+					self::normalize_policy_list( $output['excluded_users'] ?? array() ),
+					self::normalize_policy_list( WP2FA::get_wp2fa_setting( 'excluded_users' ) )
 				);
 
 				foreach ( $newly_excluded as $login ) {
@@ -558,6 +559,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Policies' ) ) {
 			 * Allow extensions and 3rd party developers to run extra validation of the output array.
 			 *
 			 * @param array - Array with all the collected data.
+			 *
+			 * @since 4.3.0
 			 */
 			\do_action( WP_2FA_PREFIX . 'run_extra_settings_validation', $output );
 
@@ -578,6 +581,20 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Policies' ) ) {
 				$wp_settings_errors = $errors; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			}
 
+			return self::save_policy( $output, true );
+		}
+
+		/**
+		 * Save validated policy settings through the same hooks for the form and abilities.
+		 *
+		 * @param array         $output          Validated policy settings.
+		 * @param bool          $defer_save      Whether the Settings API will persist the option.
+		 * @param callable|null $approve         Optional check of the final settings before saving.
+		 *
+		 * @return array|\WP_Error The prepared settings or a save error.
+		 * @since 4.4.0
+		 */
+		public static function save_policy( array $output, bool $defer_save = false, ?callable $approve = null ) {
 			/**
 			 * Allow extensions and 3rd party developers to change or check the settings array.
 			 *
@@ -588,14 +605,25 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Policies' ) ) {
 			 */
 			$output = \apply_filters( WP_2FA_PREFIX . 'before_settings_save', $output );
 
-			// WordPress saves the option to the database, but we still need to do some work when the settings are saved.
-			WP2FA::update_plugin_settings( $output, true );
+			if ( null !== $approve ) {
+				$approved = $approve( $output );
+				if ( \is_wp_error( $approved ) ) {
+					return $approved;
+				}
+				$output = $approved;
+			}
 
-			Debugging::log( 'The following settings are being saved (Policy): ' . "\n" . wp_json_encode( $output ) );
+			WP2FA::update_plugin_settings( $output, $defer_save );
+			$stored = Settings_Utils::get_option( WP_2FA_POLICY_SETTINGS_NAME, array() );
+			if ( ! $defer_save && $stored !== $output ) {
+				return new \WP_Error( 'wp_2fa_policy_save_failed', \__( 'Could not save the confirmed 2FA policy.', 'wp-2fa' ), array( 'status' => 500 ) );
+			}
+
+			Debugging::log( 'Prepared WP 2FA Policy settings.' );
 
 			// We have overridden any defaults by now so can clear this.
 			// Unless it is not Wizard process in which case we will leave that as is for now.
-			if ( ! isset( $_GET['page'] ) || ( isset( $_GET['page'] ) && 'wp-2fa-setup' !== $_GET['page'] ) ) {
+			if ( ! $defer_save || ! isset( $_GET['page'] ) || 'wp-2fa-setup' !== $_GET['page'] ) {
 				Settings_Utils::delete_option( WP_2FA_PREFIX . 'default_settings_applied' );
 				Settings_Utils::delete_option( 'wizard_not_finished' );
 			}
@@ -607,7 +635,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Policies' ) ) {
 			 *
 			 * @since 2.6.0
 			 */
-			\do_action( WP_2FA_PREFIX . 'after_settings_save', Settings_Utils::get_option( WP_2FA_POLICY_SETTINGS_NAME, array() ) );
+			\do_action( WP_2FA_PREFIX . 'after_settings_save', $stored );
 
 			return $output;
 		}

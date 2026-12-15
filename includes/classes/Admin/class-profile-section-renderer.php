@@ -44,11 +44,15 @@ if ( ! class_exists( '\WP2FA\Admin\Profile_Section_Renderer' ) ) {
 
 		/**
 		 * Script handle for the profile section JS.
+		 *
+		 * @since 4.3.0
 		 */
 		const SCRIPT_HANDLE = 'wp2fa-profile-section';
 
 		/**
 		 * Style handle for the profile section CSS.
+		 *
+		 * @since 4.3.0
 		 */
 		const STYLE_HANDLE = 'wp2fa-profile-section';
 
@@ -56,6 +60,8 @@ if ( ! class_exists( '\WP2FA\Admin\Profile_Section_Renderer' ) ) {
 		 * Template directory path (with trailing separator).
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		private static $template_dir = '';
 
@@ -63,6 +69,8 @@ if ( ! class_exists( '\WP2FA\Admin\Profile_Section_Renderer' ) ) {
 		 * Get the template directory path.
 		 *
 		 * @return string
+		 *
+		 * @since 4.3.0
 		 */
 		private static function get_template_dir(): string {
 			if ( empty( self::$template_dir ) ) {
@@ -80,6 +88,8 @@ if ( ! class_exists( '\WP2FA\Admin\Profile_Section_Renderer' ) ) {
 		 * @param bool $is_frontend Whether this is a frontend (shortcode) context.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function enqueue_assets( bool $is_frontend = false ): void {
 			$plugin_url = WP_2FA_URL;
@@ -180,6 +190,8 @@ if ( ! class_exists( '\WP2FA\Admin\Profile_Section_Renderer' ) ) {
 		 * @param array    $additional_args  Extra arguments (is_shortcode, show_preamble, options).
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function render( \WP_User $user, array $additional_args = array() ): void {
 
@@ -246,6 +258,8 @@ if ( ! class_exists( '\WP2FA\Admin\Profile_Section_Renderer' ) ) {
 		 * @param bool     $show_preamble   Whether to show heading/description.
 		 *
 		 * @return array<string,mixed>
+		 *
+		 * @since 4.3.0
 		 */
 		private static function build_template_data( \WP_User $user, array $user_type, array $additional_args, bool $show_preamble ): array {
 
@@ -357,6 +371,8 @@ if ( ! class_exists( '\WP2FA\Admin\Profile_Section_Renderer' ) ) {
 		 * @param array    $additional_args Extra arguments.
 		 *
 		 * @return array
+		 *
+		 * @since 4.3.0
 		 */
 		private static function build_setup_card_data( \WP_User $user, array $user_type, array $additional_args ): array {
 			$show_change_btn    = false;
@@ -429,6 +445,8 @@ if ( ! class_exists( '\WP2FA\Admin\Profile_Section_Renderer' ) ) {
 		 * @param array    $user_type User 2FA status flags.
 		 *
 		 * @return array
+		 *
+		 * @since 4.3.0
 		 */
 		private static function build_backup_card_data( \WP_User $user, array $user_type ): array {
 			$show_generate_codes = false;
@@ -466,6 +484,8 @@ if ( ! class_exists( '\WP2FA\Admin\Profile_Section_Renderer' ) ) {
 		 * @param array    $user_type User 2FA status flags.
 		 *
 		 * @return array
+		 *
+		 * @since 4.3.0
 		 */
 		private static function build_admin_actions_data( \WP_User $user, array $user_type ): array {
 			$reset_url       = '';
@@ -535,6 +555,8 @@ if ( ! class_exists( '\WP2FA\Admin\Profile_Section_Renderer' ) ) {
 		 * @param string   $enabled_method The user's currently enabled method.
 		 *
 		 * @return array
+		 *
+		 * @since 4.3.0
 		 */
 		private static function build_totp_data( \WP_User $user, array $user_type, string $enabled_method ): array {
 			$viewing_own = in_array( 'viewing_own_profile', $user_type, true );

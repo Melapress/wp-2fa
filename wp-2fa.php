@@ -7,7 +7,7 @@
  *
  * @wordpress-plugin
  * Plugin Name: WP 2FA - Two-factor authentication for WordPress 
- * Version:     4.3.0
+ * Version:     4.4.0
  * Plugin URI:  https://melapress.com/
  * Description: Easily add an additional layer of security to your WordPress login pages. Enable Two-Factor Authentication for you and all your website users with this easy to use plugin.
  * Author:      Melapress
@@ -50,9 +50,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-// PHP 8 functions the plugin uses, for PHP 7.4 (WordPress only adds them from 5.9): before any plugin code runs.
-require_once __DIR__ . '/includes/functions/polyfills.php';
-
 /*
  * The emergency switch turns WP 2FA's login enforcement off - it does not
  * unload the plugin.
@@ -66,9 +63,48 @@ require_once __DIR__ . '/includes/functions/polyfills.php';
  */
 $wp_2fa_login_disabled = defined( 'DISABLE_2FA_LOGIN' ) && \DISABLE_2FA_LOGIN;
 
+// Register the edition switch even when WordPress is testing a second copy for activation.
+if ( ! $wp_2fa_login_disabled ) {
+	\add_action(
+		'activate_' . \plugin_basename( __FILE__ ),
+		static function ( $network_wide ) {
+			check_ssl();
+			$other_edition = 'wp-2fa/wp-2fa.php';
+			// @free:start
+			$other_edition = 'wp-2fa-premium/wp-2fa.php';
+			// @free:end
+			if ( \is_plugin_active( $other_edition ) ) {
+				\deactivate_plugins( $other_edition, true, $network_wide ? null : false );
+			}
+		},
+		20
+	);
+}
+
+// An edition already loaded in this request owns the shared classes and constants.
+if ( defined( 'WP_2FA_FILE' ) ) {
+	return;
+}
+
+// @free:start
+// Both copies can remain active after an update. Let WordPress load the active Premium copy.
+$wp_2fa_premium_file = WP_PLUGIN_DIR . '/wp-2fa-premium/wp-2fa.php';
+if ( 'wp-2fa-premium/wp-2fa.php' !== \plugin_basename( __FILE__ )
+	&& \is_readable( $wp_2fa_premium_file )
+	&& \is_readable( dirname( $wp_2fa_premium_file ) . '/vendor/autoload.php' )
+	&& ( \in_array( $wp_2fa_premium_file, \wp_get_active_and_valid_plugins(), true )
+		|| ( \is_multisite() && \in_array( $wp_2fa_premium_file, \wp_get_active_network_plugins(), true ) ) )
+) {
+	return;
+}
+// @free:end
+
+// PHP 8 functions the plugin uses, for PHP 7.4 (WordPress only adds them from 5.9): before any plugin code runs.
+require_once __DIR__ . '/includes/functions/polyfills.php';
+
 // Useful global constants.
 if ( ! defined( 'WP_2FA_VERSION' ) ) {
-	define( 'WP_2FA_VERSION', '4.3.0' );
+	define( 'WP_2FA_VERSION', '4.4.0' );
 	define( 'WP_2FA_BASE', plugin_basename( __FILE__ ) );
 	define( 'WP_2FA_URL', plugin_dir_url( __FILE__ ) );
 	define( 'WP_2FA_PATH', WP_PLUGIN_DIR . DIRECTORY_SEPARATOR . dirname( WP_2FA_BASE ) . DIRECTORY_SEPARATOR );
@@ -90,10 +126,14 @@ if ( ! defined( 'WP_2FA_VERSION' ) ) {
 	define( 'WP_2FA_TEXTDOMAIN', 'wp-2fa' );
 }
 
-require_once \plugin_dir_path( __FILE__ ) . 'class-plugin-deactivation.php';
-
-new WP2FA_Deactivation_Feedback_Server\Plugin_Deactivation();
-
+$wp_2fa_feedback_file = __DIR__ . '/class-plugin-deactivation.php';
+if ( \is_readable( $wp_2fa_feedback_file ) ) {
+	include_once $wp_2fa_feedback_file;
+	// A legacy feedback client may already be loaded during an upgrade.
+	if ( \is_callable( array( \WP2FA_Deactivation_Feedback_Server\Plugin_Deactivation::class, 'init' ) ) ) {
+		\WP2FA_Deactivation_Feedback_Server\Plugin_Deactivation::init();
+	}
+}
 
 if ( ! function_exists( 'wp_2f_is_just_in_time_for_2fa_domain' ) ) {
 	/**
@@ -318,33 +358,11 @@ if ( WP_Helper::is_multisite() ) {
 // \add_action( 'plugins_loaded', array( WP2FA::class, 'add_wizard_actions' ), 10 );
 
 
-
 if ( ! defined( File_Writer::SECRET_NAME ) ) {
 	define( File_Writer::SECRET_NAME, WP2FA::get_secret_key() );
 
 	define( 'WP2FA_SECRET_IS_IN_DB', true );
 }
-
-// @free:start
-if ( ! function_exists( 'wp2fa_free_on_plugin_activation' ) ) {
-	/**
-	 * Takes care of deactivation of the premium plugin when the free plugin is activated.
-	 *
-	 * Note: This code MUST NOT be present in the premium version an is removed automatically during the build process.
-	 *
-	 * @since 2.0.0
-	 */
-	function wp2fa_free_on_plugin_activation() {
-		$premium_version_slug = 'wp-2fa-premium/wp-2fa.php';
-		if ( is_plugin_active( $premium_version_slug ) ) {
-			deactivate_plugins( $premium_version_slug, true );
-		}
-		check_ssl();
-	}
-
-	\register_activation_hook( __FILE__, 'wp2fa_free_on_plugin_activation' );
-}
-// @free:end
 
 /*
  * Clears the config cache from the DB

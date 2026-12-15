@@ -37,8 +37,8 @@ trait Methods_Wizards_Trait {
 	/**
 	 * Returns the order in the wizard
 	 *
-	 * @param string $role - The name of the role - could be empty.
-	 * @param array  $methods - The array with currently collected methods.
+	 * @param string|null $role    - The role name, or null for the default order.
+	 * @param array       $methods - The array with currently collected methods.
 	 *
 	 * @return integer
 	 *
@@ -82,7 +82,7 @@ trait Methods_Wizards_Trait {
 	/**
 	 * Creates hidden field for the method order
 	 *
-	 * @param string $role - The name of the role (if present).
+	 * @param string|null $role - The role name, or null for the global setting.
 	 *
 	 * @return string
 	 *

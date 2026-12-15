@@ -152,7 +152,7 @@ if ( ! class_exists( '\WP2FA\Methods\Backup_Codes' ) ) {
 
 			\add_action( WP_2FA_PREFIX . 'validate_login_api', array( __CLASS__, 'api_login_validate' ), 10, 3 );
 
-			\add_filter( WP_2FA_PREFIX . 'validate_login_form', array( __CLASS__, 'validate_login_form' ), 10, 3 );
+			\add_filter( WP_2FA_PREFIX . 'validate_login_form', array( __CLASS__, 'validate_login_form' ), 10, 4 );
 		}
 
 		/**
@@ -838,12 +838,14 @@ if ( ! class_exists( '\WP2FA\Methods\Backup_Codes' ) ) {
 		 * @param bool     $authenticated Whether authentication has passed.
 		 * @param \WP_User $user          The user being authenticated.
 		 * @param string   $provider      The provider name.
+		 * @param string   $nonce         Verified login challenge nonce.
 		 *
 		 * @return bool
 		 *
 		 * @since 4.0.1
+		 * @since 4.4.0 Continue only the verified login challenge on retry.
 		 */
-		public static function validate_login_form( $authenticated, $user, $provider ) {
+		public static function validate_login_form( $authenticated, $user, $provider, string $nonce = '' ) {
 			if ( self::METHOD_NAME !== $provider ) {
 				return $authenticated;
 			}
@@ -866,9 +868,7 @@ if ( ! class_exists( '\WP2FA\Methods\Backup_Codes' ) ) {
 				)
 			);
 
-			$current_nonce = isset( $_REQUEST['wp-auth-nonce'] ) ? \sanitize_text_field( \wp_unslash( $_REQUEST['wp-auth-nonce'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			Login::delete_login_nonce( $user->ID, $current_nonce );
-			$login_nonce = Login::create_login_nonce( $user->ID );
+			$login_nonce = Login::retry_login_nonce( $user, $nonce );
 			if ( ! $login_nonce ) {
 				\wp_die( \esc_html__( 'Failed to create a login nonce.', 'wp-2fa' ) );
 			}

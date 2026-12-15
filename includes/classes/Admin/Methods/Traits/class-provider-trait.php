@@ -85,7 +85,7 @@ if ( ! class_exists( '\WP2FA\Admin\Methods\Traits\Providers' ) ) {
 		/**
 		 * Returns the status of the mail method (enabled | disabled) for the current user role
 		 *
-		 * @param string $role - The name of the role to check for.
+		 * @param string|null $role - The role name, or null for the global setting.
 		 *
 		 * @since 3.0.0
 		 *

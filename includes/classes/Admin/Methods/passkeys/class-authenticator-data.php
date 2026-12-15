@@ -13,17 +13,41 @@ use WP2FA\Methods\Passkeys\Web_Authn_Exception;
  */
 class Authenticator_Data {
 
-	/** @var string */
+	/**
+	 * @var string
+	 *
+	 * @since 4.3.0
+	 */
 	protected $_binary;
-	/** @var \stdClass */
+	/**
+	 * @var \stdClass
+	 *
+	 * @since 4.3.0
+	 */
 	protected $rp_id_hash;
-	/** @var \stdClass */
+	/**
+	 * @var \stdClass
+	 *
+	 * @since 4.3.0
+	 */
 	protected $_flags;
-	/** @var int */
+	/**
+	 * @var int
+	 *
+	 * @since 4.3.0
+	 */
 	protected $sign_count;
-	/** @var \stdClass */
+	/**
+	 * @var \stdClass
+	 *
+	 * @since 4.3.0
+	 */
 	protected $attested_credential_data;
-	/** @var array */
+	/**
+	 * @var array
+	 *
+	 * @since 4.3.0
+	 */
 	protected $_extensionData;
 	// Cose encoded keys.
 	private const COSE_KTY = 1;
@@ -53,6 +77,8 @@ class Authenticator_Data {
 	 * @param string $binary - Default comment.
 	 *
 	 * @throws Web_Authn_Exception - Default comment.
+	 *
+	 * @since 4.3.0
 	 */
 	public function __construct( $binary ) {
 		if ( ! \is_string( $binary ) || \strlen( $binary ) < 37 ) {
@@ -94,6 +120,8 @@ class Authenticator_Data {
 	 * @return string
 	 *
 	 * @throws Web_Authn_Exception - Default comment.
+	 *
+	 * @since 4.3.0
 	 */
 	public function get_aaguid() {
 		if ( ! ( $this->attested_credential_data instanceof \stdClass ) ) {
@@ -106,6 +134,8 @@ class Authenticator_Data {
 	 * Returns the Authenticator_Data as binary
 	 *
 	 * @return string
+	 *
+	 * @since 4.3.0
 	 */
 	public function get_binary() {
 		return $this->_binary;
@@ -117,6 +147,8 @@ class Authenticator_Data {
 	 * @return string
 	 *
 	 * @throws Web_Authn_Exception - Default comment.
+	 *
+	 * @since 4.3.0
 	 */
 	public function get_credential_id() {
 		if ( ! ( $this->attested_credential_data instanceof \stdClass ) ) {
@@ -131,6 +163,8 @@ class Authenticator_Data {
 	 * @return string
 	 *
 	 * @throws Web_Authn_Exception - Default comment.
+	 *
+	 * @since 4.3.0
 	 */
 	public function get_public_key_pem() {
 		if ( ! ( $this->attested_credential_data instanceof \stdClass ) || ! isset( $this->attested_credential_data->credential_public_key ) ) {
@@ -164,6 +198,8 @@ class Authenticator_Data {
 	 * @return string
 	 *
 	 * @throws Web_Authn_Exception - Default comment.
+	 *
+	 * @since 4.3.0
 	 */
 	public function get_public_key_u2f() {
 		if ( ! ( $this->attested_credential_data instanceof \stdClass ) || ! isset( $this->attested_credential_data->credential_public_key ) ) {
@@ -181,6 +217,8 @@ class Authenticator_Data {
 	 * Returns the SHA256 hash of the relying party id (=hostname)
 	 *
 	 * @return string
+	 *
+	 * @since 4.3.0
 	 */
 	public function get_rp_id_hash() {
 		return $this->rp_id_hash;
@@ -190,6 +228,8 @@ class Authenticator_Data {
 	 * Returns the sign counter
 	 *
 	 * @return int
+	 *
+	 * @since 4.3.0
 	 */
 	public function get_sign_count() {
 		return $this->sign_count;
@@ -199,6 +239,8 @@ class Authenticator_Data {
 	 * Returns true if the user is present
 	 *
 	 * @return boolean
+	 *
+	 * @since 4.3.0
 	 */
 	public function get_user_present() {
 		return $this->_flags->user_present;
@@ -208,6 +250,8 @@ class Authenticator_Data {
 	 * Returns true if the user is verified
 	 *
 	 * @return boolean
+	 *
+	 * @since 4.3.0
 	 */
 	public function get_user_verified() {
 		return $this->_flags->user_verified;
@@ -217,6 +261,8 @@ class Authenticator_Data {
 	 * Returns true if the backup is eligible
 	 *
 	 * @return boolean
+	 *
+	 * @since 4.3.0
 	 */
 	public function get_is_backup_eligible() {
 		return $this->_flags->is_backup_eligible;
@@ -226,6 +272,8 @@ class Authenticator_Data {
 	 * Returns true if the current credential is backed up
 	 *
 	 * @return boolean
+	 *
+	 * @since 4.3.0
 	 */
 	public function get_is_backup() {
 		return $this->_flags->is_backup;
@@ -239,6 +287,8 @@ class Authenticator_Data {
 	 * Returns DER encoded EC2 key
 	 *
 	 * @return string
+	 *
+	 * @since 4.3.0
 	 */
 	private function _get_ec2_der() {
 		return $this->_der_sequence(
@@ -254,6 +304,8 @@ class Authenticator_Data {
 	 * Returns DER encoded EdDSA key
 	 *
 	 * @return string
+	 *
+	 * @since 4.3.0
 	 */
 	private function _get_okp_der() {
 		return $this->_der_sequence(
@@ -268,6 +320,8 @@ class Authenticator_Data {
 	 * Returns DER encoded RSA key
 	 *
 	 * @return string
+	 *
+	 * @since 4.3.0
 	 */
 	private function _get_rsa_der() {
 		return $this->_der_sequence(
@@ -290,6 +344,8 @@ class Authenticator_Data {
 	 * @param string $bin_flag - Default comment.
 	 *
 	 * @return \stdClass
+	 *
+	 * @since 4.3.0
 	 */
 	private function _read_flags( $bin_flag ) {
 		$flags = new \stdClass();
@@ -322,6 +378,8 @@ class Authenticator_Data {
 	 * @return \stdClass
 	 *
 	 * @throws Web_Authn_Exception - Default comment.
+	 *
+	 * @since 4.3.0
 	 */
 	private function _read_attest_data( $binary, &$end_offset ) {
 		$attested_c_data = new \stdClass();
@@ -355,6 +413,8 @@ class Authenticator_Data {
 	 * @return \stdClass
 	 *
 	 * @throws Web_Authn_Exception - Default comment.
+	 *
+	 * @since 4.3.0
 	 */
 	private function _read_credential_public_key( $binary, $offset, &$end_offset ) {
 		$enc = Cbor_Decoder::decode_in_place( $binary, $offset, $end_offset );
@@ -386,6 +446,8 @@ class Authenticator_Data {
 	 * @param \stdClass $enc - Default comment.
 	 *
 	 * @throws Web_Authn_Exception - Default comment.
+	 *
+	 * @since 4.3.0
 	 */
 	private function _read_credential_public_key_eddsa( &$cred_p_key, $enc ) {
 		$cred_p_key->crv = $enc[ self::COSE_CRV ];
@@ -417,6 +479,8 @@ class Authenticator_Data {
 	 * @param \stdClass $enc - Default comment.
 	 *
 	 * @throws Web_Authn_Exception - Default comment.
+	 *
+	 * @since 4.3.0
 	 */
 	private function _read_credential_public_key_es256( &$cred_p_key, $enc ) {
 		$cred_p_key->crv = $enc[ self::COSE_CRV ];
@@ -453,6 +517,8 @@ class Authenticator_Data {
 	 * @param \stdClass $enc - Default comment.
 	 *
 	 * @throws Web_Authn_Exception - Default comment.
+	 *
+	 * @since 4.3.0
 	 */
 	private function _read_credential_public_key_rs256( &$cred_p_key, $enc ) {
 		$cred_p_key->n = $enc[ self::COSE_N ] instanceof Byte_Buffer ? $enc[ self::COSE_N ]->getBinaryString() : null;
@@ -485,6 +551,8 @@ class Authenticator_Data {
 	 * @return array
 	 *
 	 * @throws Web_Authn_Exception - Default comment.
+	 *
+	 * @since 4.3.0
 	 */
 	private function _read_extension_data( $binary ) {
 		$ext = Cbor_Decoder::decode( $binary );

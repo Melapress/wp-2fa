@@ -779,10 +779,13 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Builder' ) ) {
 		 */
 		private static function tip() {
 			if ( ! empty( self::$settings['text'] ) ) {
+				// Optional: 'label' replaces "Tip", 'tip_class' adds a class to the box.
+				$tip_label = ! empty( self::$settings['label'] ) ? (string) self::$settings['label'] : \__( 'Tip', 'wp-2fa' );
+				$tip_class = ! empty( self::$settings['tip_class'] ) ? ' ' . (string) self::$settings['tip_class'] : '';
 				?>
-				<div class="notice-tip">
+				<div class="notice-tip<?php echo \esc_attr( $tip_class ); ?>">
 					<div class="notice-tip-body">
-						<strong><?php echo \esc_html__( 'Tip', 'wp-2fa' ); ?></strong>
+						<strong><?php echo \esc_html( $tip_label ); ?></strong>
 					<?php echo self::$settings['text']; ?>
 					</div>
 				</div>
@@ -997,8 +1000,12 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Builder' ) ) {
 			}
 			?>
 
-			<?php $disabled_attr = ! empty( self::$settings['disabled'] ) ? ' disabled' : ''; ?>
-			<label class="checkbox-option <?php echo self::$custom_class; ?><?php echo $disabled_attr; ?>"><input type="checkbox"  <?php echo self::$item_id_attr; ?> <?php echo self::$name_attr; ?> <?php echo $checked; ?>><?php echo self::$settings['text']; ?></label>
+			<?php
+			$disabled_attr    = ! empty( self::$settings['disabled'] ) ? ' disabled' : '';
+			$description_id   = self::$settings['aria_describedby'] ?? '';
+			$description_attr = '' !== $description_id ? ' aria-describedby="' . \esc_attr( $description_id ) . '"' : '';
+			?>
+			<label class="checkbox-option <?php echo self::$custom_class; ?><?php echo $disabled_attr; ?>"><input type="checkbox"  <?php echo self::$item_id_attr; ?> <?php echo self::$name_attr; ?> <?php echo $checked . $description_attr; ?>><?php echo self::$settings['text']; ?></label>
 
 			<?php
 		}
@@ -1825,10 +1832,6 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Builder' ) ) {
 		/**
 		 * Renders a breadcrumb navigation bar.
 		 *
-		 * @param string $parent_label     - The escaped parent page label.
-		 * @param string $parent_back_class - The CSS class used for the back navigation.
-		 * @param string $current_label    - The escaped current page label.
-		 *
 		 * @return void
 		 *
 		 * @since 4.0.0
@@ -2448,6 +2451,7 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Builder' ) ) {
 		 *
 		 * Useful for embedding in other element attributes like checkbox text.
 		 *
+		 * @param string $context Optional context passed to the plan dialog.
 		 * @return string
 		 *
 		 * @since 4.1.0
@@ -2474,6 +2478,7 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Builder' ) ) {
 		 *
 		 * Useful for embedding in other element attributes like checkbox text.
 		 *
+		 * @param string $context Optional context passed to the plan dialog.
 		 * @return string
 		 *
 		 * @since 4.1.0
@@ -2487,6 +2492,7 @@ if ( ! class_exists( '\WP2FA\Admin\Settings_Builder' ) ) {
 		 *
 		 * @param string $label Badge text label.
 		 *
+		 * @param string $context Optional context passed to the plan dialog.
 		 * @return string
 		 *
 		 * @since 4.1.0

@@ -98,7 +98,7 @@ abstract class Format_Base {
 	/**
 	 * Returns the key X.509 certificate in PEM format
 	 *
-	 * @return string
+	 * @return string|null The certificate, or null if the format has no certificate.
 	 *
 	 * @since 3.0.0
 	 */

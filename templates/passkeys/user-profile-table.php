@@ -41,6 +41,11 @@ use WP2FA\WP2FA;
 		<?php endif; ?>
 
 		<?php if ( ! empty( $public_key_credentials ) ) : ?>
+		<div class="notice notice-error inline" data-wp2fa-passkey-action-error
+			data-fallback="<?php echo \esc_attr__( 'Could not update the passkey. Please try again.', 'wp-2fa' ); ?>" hidden>
+			<p role="alert"></p>
+			<button class="button" type="button" hidden><?php \esc_html_e( 'Reload page', 'wp-2fa' ); ?></button>
+		</div>
 		<table class="wp-list-table wp-2fa-passkey-list-table widefat fixed striped table-view-list" id="wp-2fa-passkey-table">
 			<thead>
 				<tr>
@@ -129,7 +134,7 @@ use WP2FA\WP2FA;
 				<?php
 				foreach ( $public_key_credentials as $public_key_credential ) :
 					$extra_data  = $public_key_credential;
-					$fingerprint = \ParagonIE_Sodium_Core_Base64_UrlSafe::encodeUnpadded( $extra_data['credential_id'] );
+					$fingerprint = $extra_data['fingerprint'];
 
 					// Determine status text and CSS class.
 					if ( ! empty( $extra_data['revoked'] ) ) {
@@ -200,14 +205,15 @@ use WP2FA\WP2FA;
 							// Enable/Disable: visible to owner and administrators.
 							if ( $is_owner || $is_admin ) {
 								printf(
-									'<button type="button" data-id="%1$s" name="%2$s" class="button-link disable enable_styling" aria-label="%3$s" data-nonce="%4$s" data-userid="%5$s">%6$s</button>',
+									'<button type="button" data-id="%1$s" name="%2$s" class="button-link disable enable_styling" aria-label="%3$s" data-nonce="%4$s" data-userid="%5$s" data-enabled="%7$s">%6$s</button>',
 									\esc_attr( $fingerprint ),
 									\esc_attr( $extra_data['name'] ?? '' ),
 									/* translators: %1$s: the action (Enable/Disable), %2$s: the passkey name. */
 									\esc_attr( sprintf( __( '%1$s %2$s', 'wp-2fa' ), $btn_text, $extra_data['name'] ?? '' ) ),
 									\esc_attr( \wp_create_nonce( 'wp2fa-user-passkey-enable' ) ),
 									\esc_attr( (string) $user->ID ),
-									$btn_text // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+									$btn_text, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+									$extra_data['enabled'] ? '0' : '1'
 								);
 							}
 

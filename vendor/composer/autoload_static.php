@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit6bff8378cd5064fa4d38e949185f2ac1
+class ComposerStaticInit563fad299a83761bc61e78d1432484c1
 {
     public static $prefixLengthsPsr4 = array (
         'W' =>
@@ -27,13 +27,17 @@ class ComposerStaticInit6bff8378cd5064fa4d38e949185f2ac1
 
     public static $classMap = array (
         'Composer\\InstalledVersions' => __DIR__ . '/..' . '/composer/InstalledVersions.php',
+        'WP2FA\\Abilities\\Abilities' => __DIR__ . '/../..' . '/includes/classes/Abilities/class-abilities.php',
+        'WP2FA\\Abilities\\Ability_Store' => __DIR__ . '/../..' . '/includes/classes/Abilities/class-ability-store.php',
+        'WP2FA\\Abilities\\Policy_Abilities' => __DIR__ . '/../..' . '/includes/classes/Abilities/class-policy-abilities.php',
+        'WP2FA\\Abilities\\Policy_Configuration' => __DIR__ . '/../..' . '/includes/classes/Abilities/class-policy-configuration.php',
+        'WP2FA\\Abilities\\User_Ability' => __DIR__ . '/../..' . '/includes/classes/Abilities/class-user-ability.php',
         'WP2FA\\Admin\\About_Us' => __DIR__ . '/../..' . '/includes/classes/Admin/class-about-us.php',
         'WP2FA\\Admin\\Controllers\\API\\API_Login' => __DIR__ . '/../..' . '/includes/classes/Admin/Controllers/class-api-login.php',
         'WP2FA\\Admin\\Controllers\\Endpoints' => __DIR__ . '/../..' . '/includes/classes/Admin/Controllers/class-endpoints.php',
         'WP2FA\\Admin\\Controllers\\Methods' => __DIR__ . '/../..' . '/includes/classes/Admin/Controllers/class-methods.php',
         'WP2FA\\Admin\\Controllers\\Settings' => __DIR__ . '/../..' . '/includes/classes/Admin/Controllers/class-settings.php',
         'WP2FA\\Admin\\Docs_And_Support' => __DIR__ . '/../..' . '/includes/classes/Admin/class-docs-and-support.php',
-        'WP2FA\\Admin\\FlyOut\\FlyOut' => __DIR__ . '/../..' . '/includes/classes/Admin/Fly-Out/class-flyout.php',
         'WP2FA\\Admin\\Free_Support_Notice' => __DIR__ . '/../..' . '/includes/classes/Admin/class-free-support-notice.php',
         'WP2FA\\Admin\\Help_Contact_Us' => __DIR__ . '/../..' . '/includes/classes/Admin/class-help-contact-us.php',
         'WP2FA\\Admin\\Helpers\\Ajax_Helper' => __DIR__ . '/../..' . '/includes/classes/Admin/Helpers/class-ajax-helper.php',
@@ -88,8 +92,10 @@ class ComposerStaticInit6bff8378cd5064fa4d38e949185f2ac1
         'WP2FA\\Admin\\Wizard_Integration' => __DIR__ . '/../..' . '/includes/classes/Admin/class-wizard-integration.php',
         'WP2FA\\Admin\\Wizard_Skipped_Notice' => __DIR__ . '/../..' . '/includes/classes/Admin/class-wizard-skipped-notice.php',
         'WP2FA\\App\\Grace_Period' => __DIR__ . '/../..' . '/includes/classes/App/grace-period/class-grace-period.php',
+        'WP2FA\\Authenticator\\Application_Passwords' => __DIR__ . '/../..' . '/includes/classes/Authenticator/class-application-passwords.php',
         'WP2FA\\Authenticator\\Authentication' => __DIR__ . '/../..' . '/includes/classes/Authenticator/class-authentication.php',
         'WP2FA\\Authenticator\\Code_Guard' => __DIR__ . '/../..' . '/includes/classes/Authenticator/class-code-guard.php',
+        'WP2FA\\Authenticator\\Integration_Access' => __DIR__ . '/../..' . '/includes/classes/Authenticator/class-integration-access.php',
         'WP2FA\\Authenticator\\Login' => __DIR__ . '/../..' . '/includes/classes/Authenticator/class-login.php',
         'WP2FA\\Authenticator\\Open_SSL' => __DIR__ . '/../..' . '/includes/classes/Authenticator/class-open-ssl.php',
         'WP2FA\\Authenticator\\Reset_Password' => __DIR__ . '/../..' . '/includes/classes/Authenticator/class-reset-password.php',
@@ -271,9 +277,9 @@ class ComposerStaticInit6bff8378cd5064fa4d38e949185f2ac1
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit6bff8378cd5064fa4d38e949185f2ac1::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit6bff8378cd5064fa4d38e949185f2ac1::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit6bff8378cd5064fa4d38e949185f2ac1::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInit563fad299a83761bc61e78d1432484c1::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInit563fad299a83761bc61e78d1432484c1::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInit563fad299a83761bc61e78d1432484c1::$classMap;
 
         }, null, ClassLoader::class);
     }

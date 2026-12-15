@@ -34,6 +34,8 @@ if ( ! class_exists( '\WP2FA\Utils\Request_Utils' ) ) {
 		 *
 		 * @param string[] $fields Fields the handler reads from the POST body.
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function require_post_fields( array $fields ): void {
 			if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) ) {
@@ -69,6 +71,8 @@ if ( ! class_exists( '\WP2FA\Utils\Request_Utils' ) ) {
 			 * forwarded headers, including on private networks.
 			 *
 			 * @param string[] $proxies Trusted IPv4 or IPv6 addresses (not CIDR ranges).
+			 *
+			 * @since 4.3.0
 			 */
 			$proxies = \apply_filters( 'wp_2fa_trusted_proxies', array() );
 			$trusted = array();

@@ -67,11 +67,6 @@ if ( ! class_exists( '\WP2FA\Passkeys\Passkeys_User_Profile' ) ) {
 				$add_button = false;
 			}
 
-			if ( ! class_exists( 'ParagonIE_Sodium_Core_Base64_UrlSafe', false ) ) {
-				require_once ABSPATH . WPINC . '/sodium_compat/src/Core/Base64/UrlSafe.php';
-				require_once ABSPATH . WPINC . '/sodium_compat/src/Core/Util.php';
-			}
-
 			// Prepare template variables.
 			$section_title = sprintf(
 				/* translators: %s: the label configured for the passkeys method. */

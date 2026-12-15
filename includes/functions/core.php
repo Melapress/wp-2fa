@@ -14,12 +14,16 @@ use WP2FA\Admin\Helpers\WP_Helper;
 use WP2FA\Admin\Views\Re_Login_2FA;
 use WP2FA\Admin\Helpers\User_Helper;
 use WP2FA\Licensing\Licensing_Factory;
+use WP2FA\Authenticator\Code_Guard;
 use WP2FA\Authenticator\Reset_Password;
+use WP2FA\Passkeys\Source_Repository;
 
 /**
  * Default setup routine
  *
  * @return void
+ *
+ * @since 4.3.0
  */
 function setup() {
 	$n = function ( $function ) {
@@ -74,6 +78,8 @@ function register_dialog_assets() {
  * Registers the default textdomain.
  *
  * @return void
+ *
+ * @since 4.3.0
  */
 function i18n() {
 	$locale = \apply_filters( 'plugin_locale', \determine_locale(), 'wp-2fa' );
@@ -85,6 +91,8 @@ function i18n() {
  * Initializes the plugin and fires an action other plugins can hook into.
  *
  * @return void
+ *
+ * @since 4.3.0
  */
 function init() {
 
@@ -100,6 +108,8 @@ function init() {
  * Activate the plugin
  *
  * @return void
+ *
+ * @since 4.3.0
  */
 function activate() {
 	// First load the init scripts in case any rewrite functionality is being loaded.
@@ -122,6 +132,8 @@ function activate() {
  * Uninstall routines should be in uninstall.php
  *
  * @return void
+ *
+ * @since 4.3.0
  */
 function deactivate() {
 	\wp_clear_scheduled_hook( 'wp_2fa_report_cleanup' );
@@ -213,8 +225,11 @@ function uninstall() {
  * @return void
  *
  * @since 4.2.0
+ * @since 4.4.0 Remove shared verification quotas, passkey registration reservations, and per-site registration challenges.
  */
 function delete_uninstall_data(): void {
+	\WP2FA\Abilities\Ability_Store::uninstall();
+
 	/*
 	 * Our data, and only ours.
 	 *
@@ -277,12 +292,8 @@ function delete_uninstall_data(): void {
 		);
 
 		/*
-		 * Two things are kept in the main site's options table rather than in
-		 * network meta, because they rely on its unique option_name index to
-		 * count attempts atomically across requests: the second-factor attempt
-		 * limiter (Login_Attempts) and the password-reset quota and
-		 * transactions (Reset_Password). The branch above never reached that
-		 * table, so these rows outlived an uninstall asked to remove everything.
+		 * Attempt counters, verification quotas and password reset transactions
+		 * use the main site's unique option_name index for atomic writes.
 		 *
 		 * The EDD licence is kept there on a network too.
 		 *
@@ -292,12 +303,43 @@ function delete_uninstall_data(): void {
 		$main_site_options = $wpdb->get_blog_prefix( get_main_site_id() ) . 'options';
 		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 			$wpdb->prepare(
-				"DELETE FROM $main_site_options WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
+				"DELETE FROM $main_site_options WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
 				$wpdb->esc_like( WP_2FA_PREFIX . 'second_factor_attempts_' ) . '%',
 				$wpdb->esc_like( WP_2FA_PREFIX . 'reset_code_quota_v2_' ) . '%',
+				$wpdb->esc_like( Code_Guard::QUOTA_PREFIX ) . '%',
 				$licence['option'],
 				$licence['transient'],
 				$licence['transient_timeout']
+			)
+		);
+
+		// Registration challenges are stored per site, including with an external object cache.
+		$challenge_prefix = $wpdb->esc_like( '_transient_' . Source_Repository::REGISTRATION_CHALLENGE_PREFIX ) . '%';
+		$timeout_prefix   = $wpdb->esc_like( '_transient_timeout_' . Source_Repository::REGISTRATION_CHALLENGE_PREFIX ) . '%';
+		$site_ids         = \get_sites(
+			array(
+				'network_id' => $network_id,
+				'fields'     => 'ids',
+				'number'     => 0,
+			)
+		);
+		foreach ( $site_ids as $site_id ) {
+			$site_options = $wpdb->get_blog_prefix( (int) $site_id ) . 'options';
+			$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+				$wpdb->prepare(
+					"DELETE FROM {$site_options} WHERE option_name LIKE %s OR option_name LIKE %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
+					$challenge_prefix,
+					$timeout_prefix
+				)
+			);
+		}
+
+		// Passkey registration reservations and user metadata are shared across the installation.
+		$registration_options = $wpdb->get_blog_prefix( 1 ) . 'options';
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->prepare(
+				"DELETE FROM {$registration_options} WHERE option_name LIKE %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Trusted table name.
+				$wpdb->esc_like( Source_Repository::REGISTRATION_LOCK_PREFIX ) . '%'
 			)
 		);
 	} else {
@@ -326,7 +368,7 @@ function delete_uninstall_data(): void {
 		$wpdb->prepare(
 			"
 			DELETE FROM $wpdb->usermeta
-			WHERE meta_key LIKE %s
+			WHERE ( meta_key LIKE %s OR meta_key LIKE %s )
 			AND meta_key NOT LIKE %s
 			AND meta_key NOT LIKE %s
 			AND meta_key NOT LIKE %s
@@ -335,6 +377,7 @@ function delete_uninstall_data(): void {
 			AND meta_key NOT LIKE %s
 			",
 			$ours,
+			$wpdb->esc_like( '_' . WP_2FA_PREFIX . 'rest_integration_' ) . '%', // Approval metadata from pre-release builds.
 			'%' . $wpdb->esc_like( 'capabilities' ),
 			'%' . $wpdb->esc_like( 'user_level' ),
 			'%' . $wpdb->esc_like( 'user-settings' ),
@@ -349,6 +392,8 @@ function delete_uninstall_data(): void {
  * The list of known contexts for enqueuing scripts/styles.
  *
  * @return array
+ *
+ * @since 4.3.0
  */
 function get_enqueue_contexts() {
 	return array( 'admin', 'frontend', 'shared' );
@@ -361,6 +406,8 @@ function get_enqueue_contexts() {
  * @param string $context Context for the script ('admin', 'frontend', or 'shared').
  *
  * @return string|\WP_Error URL
+ *
+ * @since 4.3.0
  */
 function script_url( $script, $context ) {
 
@@ -378,6 +425,8 @@ function script_url( $script, $context ) {
  * @param string $context Context for the script ('admin', 'frontend', or 'shared').
  *
  * @return string|\WP_Error  URL
+ *
+ * @since 4.3.0
  */
 function style_url( $stylesheet, $context ) {
 
@@ -392,6 +441,8 @@ function style_url( $stylesheet, $context ) {
  * Enqueue scripts for admin.
  *
  * @return void
+ *
+ * @since 4.3.0
  */
 function admin_scripts() {
 
@@ -410,6 +461,7 @@ function admin_scripts() {
 		WP_2FA_VERSION,
 		true
 	);
+	\wp_set_script_translations( 'wp_2fa_admin', 'wp-2fa', WP_2FA_PATH . 'languages' );
 
 	\wp_enqueue_script(
 		'wp_2fa_micro_modals',
@@ -513,6 +565,8 @@ function admin_scripts() {
  * - "default" as fallback
  *
  * @return array
+ *
+ * @since 4.3.0
  */
 function get_premium_badge_dialog_pages() {
 	$hl = '<span class="wp2fa-dialog-title-highlight">';
@@ -605,6 +659,54 @@ function get_premium_badge_dialog_pages() {
 			'cta'           => array(
 				'text' => \esc_html__( 'Unlock advanced settings', 'wp-2fa' ),
 				'url'  => \esc_url_raw( 'https://melapress.com/wordpress-2fa/pricing/?utm_source=plugin&utm_medium=wp2fa&utm_campaign=settings-banner-badge' ),
+			),
+		),
+		'application-passwords'                            => array(
+			'title'         => \esc_html__( 'Control who can use application passwords', 'wp-2fa' ),
+			'intro'         => \esc_html__( 'Apps and integrations sign in with application passwords without a 2FA code. Choose who on your website can use them.', 'wp-2fa' ),
+			'description'   => '',
+			'screenshotUrl' => '',
+			'bullets'       => array(
+				array(
+					'title'       => \esc_html__( 'Keep the second factor from being bypassed', 'wp-2fa' ),
+					'description' => '',
+				),
+				array(
+					'title'       => \esc_html__( 'Require 2FA before users can connect apps', 'wp-2fa' ),
+					'description' => '',
+				),
+				array(
+					'title'       => \esc_html__( 'Turn application passwords off for everyone', 'wp-2fa' ),
+					'description' => '',
+				),
+			),
+			'cta'           => array(
+				'text' => \esc_html__( 'Unlock application password control', 'wp-2fa' ),
+				'url'  => \esc_url_raw( 'https://melapress.com/wordpress-2fa/pricing/?utm_source=plugin&utm_medium=wp2fa&utm_campaign=application-passwords' ),
+			),
+		),
+		'wordpress-abilities'                              => array(
+			'title'         => \esc_html__( 'Unlock advanced WordPress abilities', 'wp-2fa' ),
+			'intro'         => \__( 'Give AI tools and third-party applications more ways to manage 2FA on your website with WP 2FA Premium.', 'wp-2fa' ),
+			'description'   => '',
+			'screenshotUrl' => '',
+			'bullets'       => array(
+				array(
+					'title'       => \__( 'Grant one-time 2FA bypasses for individual users', 'wp-2fa' ),
+					'description' => '',
+				),
+				array(
+					'title'       => \__( "Reset users' trusted devices", 'wp-2fa' ),
+					'description' => '',
+				),
+				array(
+					'title'       => \__( 'Grant one-time bypasses for entire roles or all users', 'wp-2fa' ),
+					'description' => '',
+				),
+			),
+			'cta'           => array(
+				'text' => \__( 'Unlock Premium abilities', 'wp-2fa' ),
+				'url'  => \esc_url_raw( 'https://melapress.com/wordpress-2fa/pricing/?utm_source=plugin&utm_medium=wp2fa&utm_campaign=wordpress-abilities' ),
 			),
 		),
 		'wp-2fa-policies-methods'                          => array(
@@ -1424,6 +1526,8 @@ function get_premium_badge_dialog_pages() {
  * Without this, the icon renders oversized when NOT on the plugin's own pages.
  *
  * @return void
+ *
+ * @since 4.3.0
  */
 function admin_menu_icon_css() {
 	echo '<style>#toplevel_page_wp-2fa-policies .wp-menu-image.svg{background-size:20px 20px!important}</style>' . "\n";
@@ -1433,6 +1537,8 @@ function admin_menu_icon_css() {
  * Enqueue styles for admin.
  *
  * @return void
+ *
+ * @since 4.3.0
  */
 function admin_styles() {
 
@@ -1466,6 +1572,8 @@ function admin_styles() {
  * @param string $tag    The script tag.
  * @param string $handle The script handle.
  * @return string
+ *
+ * @since 4.3.0
  */
 function script_loader_tag( $tag, $handle ) {
 	$script_execution = \wp_scripts()->get_data( $handle, 'script_execution' );

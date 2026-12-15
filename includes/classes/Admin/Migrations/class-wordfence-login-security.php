@@ -64,6 +64,8 @@ if ( ! class_exists( '\WP2FA\Admin\Migrations\Wordfence_Login_Security' ) ) {
 		 * The AJAX action Wordfence's login form calls before it will submit.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		private const SOURCE_PREFLIGHT_ACTION = 'wordfence_ls_authenticate';
 
@@ -107,6 +109,8 @@ if ( ! class_exists( '\WP2FA\Admin\Migrations\Wordfence_Login_Security' ) ) {
 		 * The length of one Wordfence recovery code. They are stored end to end, no delimiter.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		private const RECOVERY_CODE_BYTES = 8;
 
@@ -132,6 +136,8 @@ if ( ! class_exists( '\WP2FA\Admin\Migrations\Wordfence_Login_Security' ) ) {
 		 * Wordfence's own preflight handler, kept so it can still be called for other users.
 		 *
 		 * @var callable|null
+		 *
+		 * @since 4.3.0
 		 */
 		private static $source_preflight_handler = null;
 

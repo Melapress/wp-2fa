@@ -53,6 +53,8 @@ if ( ! class_exists( '\WP2FA\Utils\Abstract_Migration' ) ) {
 
 		/**
 		 * That is a global constant used for showing the upgrade notice.
+		 *
+		 * @since 4.3.0
 		 */
 		public const UPGRADE_NOTICE = 'upgrade-notice-show';
 
@@ -61,6 +63,8 @@ if ( ! class_exists( '\WP2FA\Utils\Abstract_Migration' ) ) {
 		 * setup wizard redirect. Distinguishes a new install from a reactivation.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const FIRST_INSTALL_PENDING_WIZARD = 'first_install_pending_wizard';
 

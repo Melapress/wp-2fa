@@ -26,6 +26,8 @@ if ( ! class_exists( '\WP2FA\Admin\User_Listing' ) ) {
 
 	/**
 	 * User_Listing - Shows extra column in user table with WP2FA status for every user
+	 *
+	 * @since 4.3.0
 	 */
 	class User_Listing {
 

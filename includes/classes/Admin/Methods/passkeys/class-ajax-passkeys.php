@@ -138,21 +138,73 @@ if ( ! class_exists( '\WP2FA\Passkeys\Ajax_Passkeys' ) ) {
 		}
 
 		/**
-		 * Record why a public passkey request was unavailable without disclosing it
-		 * to the unauthenticated caller.
+		 * Build the same public sign-in response for known and unknown identifiers.
 		 *
-		 * @param string $reason  Internal diagnostic reason.
-		 * @param int    $user_id Resolved user ID, when available.
-		 *
-		 * @return void
-		 * 
-		 * @since 4.2.0
+		 * @param string        $identifier Validated sign-in identifier.
+		 * @param \WP_User|null $user       Resolved account, if any.
+		 * @return array Challenge options and request ID.
+		 * @since 4.4.0
 		 */
-		private static function debug_unavailable( string $reason, int $user_id = 0 ): void {
-			if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Debug-only authentication diagnostic.
-				\error_log( sprintf( '[WP-2FA] AJAX passkey sign-in unavailable (%s, user ID %d).', $reason, $user_id ) );
+		public static function create_signin_options( string $identifier, ?\WP_User $user ): array {
+			$credentials = $user ? Source_Repository::find_all_for_user( $user ) : array();
+			$ids         = array();
+			foreach ( $credentials as $credential ) {
+				if ( Source_Repository::is_active_credential( $credential ) && Source_Repository::matches_credential_fingerprint( $credential['credential_id'], $credential['fingerprint'] ) ) {
+					$ids[] = $credential['credential_id'];
+				}
 			}
+			$has_credentials = ! empty( $ids );
+
+			// Keep every real ID, including those needed by non-discoverable USB keys.
+			$minimum = 1;
+			$rp_id = Web_Authn::get_relying_party_id();
+			$seed  = hash_hmac( 'sha256', 'wp2fa passkey options:' . $rp_id . ':' . strtolower( $identifier ), \wp_salt( 'auth' ), true );
+			$sizes = array( 16, 32, 64, 96 );
+			for ( $i = 0; count( $ids ) < $minimum; ++$i ) {
+				$decoy = hash_hmac( 'sha512', 'credential:' . $i, $seed, true );
+				$size  = $sizes[ ord( $decoy[0] ) % count( $sizes ) ];
+				$ids[] = self::base64url_encode( substr( $decoy . hash_hmac( 'sha256', 'extension:' . $i, $seed, true ), 0, $size ) );
+			}
+			usort(
+				$ids,
+				static function ( string $a, string $b ) use ( $seed ): int {
+					return strcmp( hash_hmac( 'sha256', $a, $seed ), hash_hmac( 'sha256', $b, $seed ) );
+				}
+			);
+
+			$request_id = \wp_generate_uuid4();
+			$challenge  = self::base64url_encode( random_bytes( 32 ) );
+			// A decoy-only challenge has no account to authorize and needs no storage.
+			if ( $has_credentials ) {
+				\set_transient(
+					Source_Repository::PASSKEYS_META . $request_id,
+					array(
+						'challenge' => $challenge,
+						'uid'       => (string) $user->ID,
+						'iat'       => time(),
+					),
+					60
+				);
+			}
+
+			return array(
+				'options'    => array(
+					'challenge'        => $challenge,
+					'rpId'             => $rp_id,
+					'allowCredentials' => array_map(
+						static function ( string $id ): array {
+							return array(
+								'type' => 'public-key',
+								'id'   => $id,
+							);
+						},
+						$ids
+					),
+					'userVerification' => 'required',
+					'timeout'          => 5 * 60 * 1000,
+				),
+				'request_id' => $request_id,
+			);
 		}
 
 		/**
@@ -198,11 +250,23 @@ if ( ! class_exists( '\WP2FA\Passkeys\Ajax_Passkeys' ) ) {
 		}
 
 		/**
-		 * Returns result by ID or GET parameters
+		 * End a public sign-in request without identifying the failed check.
+		 *
+		 * @return void
+		 *
+		 * @since 4.4.0
+		 */
+		private static function signin_failure(): void {
+			\wp_send_json_error( __( 'Invalid credentials.', 'wp-2fa' ), 400 );
+		}
+
+		/**
+		 * Verify the passkey assertion for the account bound to the challenge.
 		 *
 		 * @return void - Answers with JSON and ends the request.
 		 *
 		 * @since 3.0.0
+		 * @since 4.4.0 Return a generic pre-verification error and persist only the credential that was verified.
 		 */
 		public static function signin_response() {
 
@@ -210,61 +274,31 @@ if ( ! class_exists( '\WP2FA\Passkeys\Ajax_Passkeys' ) ) {
 			self::maybe_rate_limit( 'signin_response' );
 			self::reject_oversized_request();
 
-			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Public sign-in endpoint cannot require nonce.
-			$user = self::resolve_signin_user( $_POST['user'] ?? null );
-			if ( ! $user ) {
-				// Generic failure to reduce user enumeration.
-				return \wp_send_json_error( __( 'Authentication failed.', 'wp-2fa' ), 400 );
+			$request_id = isset( $_POST['request_id'] ) && is_string( $_POST['request_id'] ) ? \wp_unslash( $_POST['request_id'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validate the UUID before looking up the challenge.
+			if ( ! \wp_is_uuid( $request_id, 4 ) ) {
+				self::signin_failure();
 			}
 
-			if ( Passkeys_Rate_Limiter::account_exceeded( 'signin_response', (int) $user->ID ) ) {
-				return \wp_send_json_error( __( 'Too many requests. Please try again later.', 'wp-2fa' ), 429 );
+			$asse_rep      = \wp_unslash( $_POST['data'] ?? null ); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validate the assertion before spending its challenge.
+			$credential_id = Authentication_Server::signin_assertion_credential_id( $asse_rep );
+			if ( null === $credential_id ) {
+				self::signin_failure();
 			}
 
-			$data = $_POST['data'] ?? null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.NonceVerification.Missing
-
-			if ( ! $data || ! \is_array( $data ) || empty( $data ) ) {
-				\wp_send_json_error( __( 'Invalid request.', 'wp-2fa' ), 400 );
-			}
-
-			$request_id = \sanitize_text_field( \wp_unslash( ( $_POST['request_id'] ?? 0 ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
-
-			if ( ! $request_id ) {
-				\wp_send_json_error( __( 'Invalid request.', 'wp-2fa' ), 400 );
-			}
-
-			// Get the user-bound challenge from cache.
 			$stored = \get_transient( Source_Repository::PASSKEYS_META . $request_id );
-
-			if ( ! is_array( $stored ) || empty( $stored['challenge'] ) || (string) ( $stored['uid'] ?? '' ) !== (string) $user->ID ) {
-				\wp_send_json_error( __( 'Authentication failed.', 'wp-2fa' ), 400 );
-			}
-			$challenge = (string) $stored['challenge'];
-
-			$asse_rep = \map_deep( \wp_unslash( $data ), 'sanitize_text_field' );
-			if ( empty( $asse_rep['rawId'] ) || ! is_string( $asse_rep['rawId'] ) || empty( $asse_rep['response'] ) || ! is_array( $asse_rep['response'] ) ) {
-				\wp_send_json_error( __( 'Invalid request.', 'wp-2fa' ), 400 );
+			if ( ! is_array( $stored ) || ! is_string( $stored['challenge'] ?? null ) || '' === $stored['challenge'] ) {
+				self::signin_failure();
 			}
 
-			$b64url_re = '/^[A-Za-z0-9\\-_]+=*$/';
-			if ( ! preg_match( $b64url_re, $asse_rep['rawId'] ) ) {
-				\wp_send_json_error( __( 'Invalid request.', 'wp-2fa' ), 400 );
+			$user = self::resolve_signin_user( $_POST['user'] ?? null ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- The challenge is bound to the account below.
+			if ( ! $user || (string) ( $stored['uid'] ?? '' ) !== (string) $user->ID || Passkeys_Rate_Limiter::account_exceeded( 'signin_response', (int) $user->ID ) ) {
+				self::signin_failure();
 			}
-			foreach ( array( 'clientDataJSON', 'authenticatorData', 'signature' ) as $required_key ) {
-				if (
-					empty( $asse_rep['response'][ $required_key ] )
-					|| ! is_string( $asse_rep['response'][ $required_key ] )
-					|| ! preg_match( $b64url_re, $asse_rep['response'][ $required_key ] )
-				) {
-					\wp_send_json_error( __( 'Invalid request.', 'wp-2fa' ), 400 );
-				}
-			}
-
-			$uid = $user ? (string) $user->ID : '';
+			$uid = (int) $user->ID;
 
 			// Atomically claim the challenge. A replay racing this request must lose.
 			if ( ! \delete_transient( Source_Repository::PASSKEYS_META . $request_id ) ) {
-				\wp_send_json_error( __( 'Authentication failed.', 'wp-2fa' ), 400 );
+				self::signin_failure();
 			}
 
 			$webauthn = new Web_Authn(
@@ -272,39 +306,26 @@ if ( ! class_exists( '\WP2FA\Passkeys\Ajax_Passkeys' ) ) {
 				Web_Authn::get_relying_party_id()
 			);
 
-			$credential_id = Web_Authn::get_raw_credential_id( $asse_rep['rawId'] );
-
-			if ( ! class_exists( 'ParagonIE_Sodium_Core_Base64_UrlSafe', false ) ) {
-				require_once ABSPATH . WPINC . '/sodium_compat/src/Core/Base64/UrlSafe.php';
-				require_once ABSPATH . WPINC . '/sodium_compat/src/Core/Util.php';
+			$record = Source_Repository::read_signin_credential( $uid, $credential_id );
+			if ( null === $record ) {
+				self::signin_failure();
 			}
-
-			$meta_key = Source_Repository::PASSKEYS_META . \ParagonIE_Sodium_Core_Base64_UrlSafe::encodeUnpadded( $credential_id );
-
-			try {
-				$user_data = \json_decode( (string) \get_user_meta( $uid, $meta_key, true ), true, 512, JSON_THROW_ON_ERROR );
-			} catch ( \JsonException $exception ) {
-				$user_data = null;
-			}
-
-			if ( null === $user_data || empty( $user_data ) ) {
-				return \wp_send_json_error( __( 'Authentication failed.', 'wp-2fa' ), 400 );
-			}
+			$user_data = $record['data'];
 
 			try {
 				$previous_signature_counter = isset( $user_data['extra']['signature_counter'] ) ? (int) $user_data['extra']['signature_counter'] : null;
-				$data                       = $webauthn->process_get(
+				$webauthn->process_get(
 					Web_Authn::base64url_decode( $asse_rep['response']['clientDataJSON'] ),
 					Web_Authn::base64url_decode( $asse_rep['response']['authenticatorData'] ),
 					Web_Authn::base64url_decode( $asse_rep['response']['signature'] ),
 					$user_data['extra']['public_key'],
-					Web_Authn::base64url_decode( $challenge ),
+					Web_Authn::base64url_decode( $stored['challenge'] ),
 					$previous_signature_counter,
 					true
 				);
 
-				if ( Passkeys::is_enabled( User_Helper::get_user_role( (int) $uid ) ) ) {
-					if ( ! $user_data['extra']['enabled'] ) {
+				if ( Passkeys::is_enabled( User_Helper::get_user_role( $user ) ) ) {
+					if ( ! Source_Repository::is_active_credential( $user_data['extra'] ) ) {
 						return \wp_send_json_error( __( 'Authentication failed.', 'wp-2fa' ), 400 );
 					}
 
@@ -330,8 +351,9 @@ if ( ! class_exists( '\WP2FA\Passkeys\Ajax_Passkeys' ) ) {
 
 					// Persist every verified assertion, even when this login outcome is refused.
 					$user_data['extra']['last_used'] = time();
-					$public_key_json                 = addcslashes( \wp_json_encode( $user_data, JSON_UNESCAPED_SLASHES ), '\\' );
-					\update_user_meta( $uid, $meta_key, $public_key_json );
+					if ( ! Source_Repository::update_credential( $record, $user_data ) ) {
+						self::signin_failure();
+					}
 
 					if ( Pending_2FA_Helper::OUTCOME_REFUSE === $outcome ) {
 						/*
@@ -377,7 +399,7 @@ if ( ! class_exists( '\WP2FA\Passkeys\Ajax_Passkeys' ) ) {
 					// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Server-side security logging only.
 					\error_log( sprintf( '[WP-2FA] signin_response error: %s', $error->getMessage() ) );
 				}
-				\wp_send_json_error( __( 'Authentication failed.', 'wp-2fa' ), 400 );
+				self::signin_failure();
 			}
 
 			$redirect_to = isset( $_POST['redirect_to'] ) && is_string( $_POST['redirect_to'] ) ? $_POST['redirect_to'] : '';
@@ -444,11 +466,12 @@ if ( ! class_exists( '\WP2FA\Passkeys\Ajax_Passkeys' ) ) {
 		}
 
 		/**
-		 * Returns result by ID or GET parameters
+		 * Send public passkey sign-in options.
 		 *
 		 * @return void - Answers with JSON and ends the request.
 		 *
 		 * @since 3.0.0
+		 * @since 4.4.0 Return decoy options for identifiers without a passkey.
 		 */
 		public static function signin_request() {
 
@@ -456,74 +479,18 @@ if ( ! class_exists( '\WP2FA\Passkeys\Ajax_Passkeys' ) ) {
 			self::maybe_rate_limit( 'signin_request' );
 			self::reject_oversized_request();
 
-			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Public sign-in endpoint cannot require nonce.
-			$user = self::resolve_signin_user( $_POST['user'] ?? null );
-
-			if ( ! $user ) {
-				self::debug_unavailable( 'unknown identifier' );
-				// Generic message to reduce user enumeration.
-				return \wp_send_json_error( __( 'Passkey authentication not available.', 'wp-2fa' ), 400 );
+			$identifier = isset( $_POST['user'] ) && is_string( $_POST['user'] ) ? trim( \wp_unslash( $_POST['user'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Public endpoint, use exact identifier for lookup.
+			if ( '' === $identifier || strlen( $identifier ) > Passkeys_Rate_Limiter::MAX_USER_LEN ) {
+				\wp_send_json_error( __( 'Passkey authentication not available.', 'wp-2fa' ), 400 );
 			}
 
-			if ( Passkeys_Rate_Limiter::account_exceeded( 'signin_request', (int) $user->ID ) ) {
-				return \wp_send_json_error( __( 'Too many requests. Please try again later.', 'wp-2fa' ), 429 );
+			$user = self::resolve_signin_user( $identifier, false );
+			if ( $user && Passkeys_Rate_Limiter::account_exceeded( 'signin_request', (int) $user->ID ) ) {
+				// Use the same response as a request that cannot offer a credential.
+				$user = null;
 			}
 
-			// if ( User_Helper::is_excluded( $user->ID ) ) {
-			// Generic message to reduce user enumeration.
-			// return \wp_send_json_error( __( 'Passkey authentication not available.', 'wp-2fa' ), 400 );
-			// }
-
-			$public_key_credentials = Source_Repository::find_all_for_user( $user );
-			if ( ! empty( $public_key_credentials ) ) {
-				$allow_credentials = array();
-
-				foreach ( $public_key_credentials as $public_key_credential ) {
-					$allow_credentials[] = array(
-						'type' => 'public-key',
-						'id'   => $public_key_credential['credential_id'],
-					);
-				}
-			} else {
-				self::debug_unavailable( 'no stored credentials', (int) $user->ID );
-				// Generic message to reduce enumeration of passkey availability.
-				return \wp_send_json_error( __( 'Passkey authentication not available.', 'wp-2fa' ), 400 );
-			}
-
-			$request_id = \wp_generate_uuid4();
-
-			// Use base64url encoding for WebAuthn challenge consistency.
-			$challenge = self::base64url_encode( random_bytes( 32 ) );
-
-			$options = array(
-				'challenge'        => $challenge,
-				'rpId'             => Web_Authn::get_relying_party_id(),
-				'allowCredentials' => $allow_credentials ?? array(),
-				'userVerification' => 'required',
-				'timeout'          => 5 * 60 * 1000,
-				// No 'uid': the client never needs it, and returning it only when the
-				// account has a passkey told anyone asking which accounts exist.
-				// The user stays bound to the challenge through the stored copy below.
-			);
-
-			// Store the challenge for 60 seconds and bind it to the resolved account.
-			// For some hosting transient set to persistent object cache like Redis/Memcache. By default it stored in options table.
-			\set_transient(
-				Source_Repository::PASSKEYS_META . $request_id,
-				array(
-					'challenge' => $challenge,
-					'uid'       => (string) $user->ID,
-					'iat'       => time(),
-				),
-				60
-			);
-
-			$response = array(
-				'options'    => $options,
-				'request_id' => $request_id,
-			);
-
-			return \wp_send_json_success( $response, 200 );
+			\wp_send_json_success( self::create_signin_options( $identifier, $user ), 200 );
 		}
 
 		/**
@@ -534,6 +501,7 @@ if ( ! class_exists( '\WP2FA\Passkeys\Ajax_Passkeys' ) ) {
 		 * @throws \Throwable - When unable to parse the JSON data.
 		 *
 		 * @since 3.0.0
+		 * @since 4.4.0 Consume the verified registration challenge before storing a new credential.
 		 */
 		public static function register_response() {
 			self::validate_nonce( 'wp2fa_profile_register' );
@@ -556,10 +524,9 @@ if ( ! class_exists( '\WP2FA\Passkeys\Ajax_Passkeys' ) ) {
 					\wp_send_json_error( __( 'Passkeys are disabled for this account.', 'wp-2fa' ), 403 );
 				}
 
-				$challenge = \get_transient( Source_Repository::REGISTRATION_CHALLENGE_PREFIX . $user->ID );
-				if ( ! is_string( $challenge ) || '' === $challenge ) {
-					\wp_send_json_error( __( 'Registration challenge expired.', 'wp-2fa' ), 400 );
-					return;
+				$challenge = Authentication_Server::get_registration_challenge( (int) $user->ID );
+				if ( null === $challenge ) {
+					throw new \RuntimeException( 'Registration challenge expired.' );
 				}
 
 				$params  = array(
@@ -576,14 +543,18 @@ if ( ! class_exists( '\WP2FA\Passkeys\Ajax_Passkeys' ) ) {
 				$credential_id      = Web_Authn::get_raw_credential_id( $params['rawId'] );
 				$client_data_json   = Web_Authn::base64url_decode( $params['response']['clientDataJSON'] );
 				$attestation_object = Web_Authn::base64url_decode( $params['response']['attestationObject'] );
-				$challenge          = Web_Authn::base64url_decode( $challenge );
-
 				$attestation = $web_authn->process_create(
 					$client_data_json,
 					new Byte_Buffer( $attestation_object ),
-					$challenge,
+					Web_Authn::base64url_decode( $challenge ),
 					true, // Match the user verification required by the registration options.
 				);
+				if ( ! hash_equals( \base64_encode( $attestation->credential_id ), $credential_id ) ) {
+					throw new \RuntimeException( 'The credential ID did not match the registration.' );
+				}
+				if ( ! Authentication_Server::consume_registration_challenge( (int) $user->ID, $challenge ) ) {
+					throw new \RuntimeException( 'Registration challenge expired.' );
+				}
 
 				$data = array(
 					'user_id'       => $user_id,
@@ -592,8 +563,6 @@ if ( ! class_exists( '\WP2FA\Passkeys\Ajax_Passkeys' ) ) {
 					'aaguid'        => Web_Authn::convert_aaguid_to_hex( $attestation->aaguid ),
 					'last_used_at'  => null,
 				);
-
-				\delete_transient( Source_Repository::REGISTRATION_CHALLENGE_PREFIX . $user->ID );
 
 				// Get platform from user agent and sanitize it before use/storage.
 				$user_agent = isset( $_SERVER['HTTP_USER_AGENT'] ) ? \sanitize_text_field( \wp_unslash( (string) $_SERVER['HTTP_USER_AGENT'] ) ) : 'unknown'; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash
@@ -703,11 +672,12 @@ if ( ! class_exists( '\WP2FA\Passkeys\Ajax_Passkeys' ) ) {
 		}
 
 		/**
-		 * Revokes the stored key from the user profile.
+		 * Enables or disables the stored key from the user profile.
 		 *
 		 * @return void - Answers with JSON and ends the request.
 		 *
 		 * @since 3.0.0
+		 * @since 4.4.0 Supports an explicit desired state and updates only the current credential row.
 		 */
 		public static function wp2fa_profile_enable_key() {
 
@@ -730,32 +700,20 @@ if ( ! class_exists( '\WP2FA\Passkeys\Ajax_Passkeys' ) ) {
 				\wp_send_json_error( __( 'Invalid request.', 'wp-2fa' ), 400 );
 			}
 
-			try {
-				$meta_key = Source_Repository::PASSKEYS_META . $fingerprint;
-
-				$user = \get_user_by( 'ID', $user_id );
-
-				$user_data = \json_decode( (string) \get_user_meta( $user->ID, $meta_key, true ), true, 512, JSON_THROW_ON_ERROR );
-				if ( empty( $user_data['extra']['enabled'] ) && ! Passkeys::is_enabled( User_Helper::get_user_role( $user ) ) ) {
-					\wp_send_json_error( __( 'Passkeys are disabled for this account.', 'wp-2fa' ), 403 );
-				}
-
-				// Update the meta value.
-				if ( isset( $user_data['extra']['enabled'] ) ) {
-					$user_data['extra']['enabled'] = ! (bool) $user_data['extra']['enabled'];
-				} else {
-					$user_data['extra']['enabled'] = false;
-				}
-				// Slashed like every other writer of this meta: update_metadata()
-				// unslashes, which turned the PEM's \n into n and broke the key for good.
-				$public_key_json = addcslashes( \wp_json_encode( $user_data, JSON_UNESCAPED_SLASHES ), '\\' );
-				\update_user_meta( $user->ID, $meta_key, $public_key_json );
-			} catch ( \Throwable $error ) {
-				if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-					// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Server-side security logging only.
-					\error_log( sprintf( '[WP-2FA] enable_key error: %s', $error->getMessage() ) );
-				}
+			$enabled = \wp_unslash( $_POST['enabled'] ?? null ); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validate the requested state below.
+			if ( null !== $enabled && ! in_array( $enabled, array( '0', '1' ), true ) ) {
 				\wp_send_json_error( __( 'Invalid request.', 'wp-2fa' ), 400 );
+			}
+
+			$user   = \get_user_by( 'ID', $user_id );
+			$record = $user ? Source_Repository::read_credential( $user_id, $fingerprint ) : null;
+			if ( null === $record ) {
+				\wp_send_json_error( __( 'Invalid request.', 'wp-2fa' ), 400 );
+			}
+
+			$error = Source_Repository::change_credential_enabled( $user, $record, null === $enabled ? null : '1' === $enabled );
+			if ( null !== $error ) {
+				\wp_send_json_error( $error->get_error_message(), $error->get_error_data()['status'] );
 			}
 
 			\wp_send_json_success( 2, 200 );

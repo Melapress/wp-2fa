@@ -32,6 +32,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 if ( ! class_exists( '\WP2FA\Admin\Helpers\Email_Templates' ) ) {
 	/**
 	 * Responsible for the email templates.
+	 *
+	 * @since 4.3.0
 	 */
 	class Email_Templates {
 
@@ -39,6 +41,8 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\Email_Templates' ) ) {
 		 * Local static cache for email template settings.
 		 *
 		 * @var array
+		 *
+		 * @since 4.3.0
 		 */
 		protected static $wp_2fa_email_templates = null;
 
@@ -174,6 +178,8 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\Email_Templates' ) ) {
 			 * 3rd party plugins could change the mail strings, or provide their own.
 			 *
 			 * @param array $replacements - The array with all the currently supported strings.
+			 *
+			 * @since 4.3.0
 			 */
 			$replacements = \apply_filters(
 				WP_2FA_PREFIX . 'replacement_email_strings',
@@ -403,11 +409,30 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\Email_Templates' ) ) {
 		}
 
 		/**
-		 * Util function to grab EMAIL settings or apply defaults if no settings are saved into the db.
+		 * Check whether a template subject or body contains visible text.
+		 *
+		 * @param string $value Template subject or body.
+		 *
+		 * @return bool Whether only markup or whitespace remains.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function is_blank( string $value ): bool {
+			$text = \html_entity_decode( \wp_strip_all_tags( $value ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+
+			// Rich-text editors can leave nonbreaking or zero-width spaces in an empty paragraph.
+			return '' === \trim( $text ) || 1 === \preg_match( '/\A[\s\p{Z}\x{200B}\x{FEFF}]*\z/u', $text );
+		}
+
+		/**
+		 * Get an email setting, using its default for missing values and blank template fields.
 		 *
 		 * @param  string $setting_name Settings to grab value of.
 		 *
+		 * @return mixed The setting value, or the stored settings when no name is provided.
+		 *
 		 * @since 2.0.0
+		 * @since 4.4.0 Treat blank email subjects and bodies as missing.
 		 */
 		public static function get_wp2fa_email_templates( $setting_name = '' ) {
 
@@ -420,9 +445,13 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\Email_Templates' ) ) {
 				return self::$wp_2fa_email_templates;
 			}
 
-			// If we have a saved setting, return it.
-			if ( $setting_name && isset( self::$wp_2fa_email_templates[ $setting_name ] ) ) {
-				return self::$wp_2fa_email_templates[ $setting_name ];
+			$stored_value = self::$wp_2fa_email_templates[ $setting_name ] ?? null;
+			if ( null !== $stored_value && ! (
+				\is_string( $stored_value ) && \is_string( $setting_name )
+				&& 1 === \preg_match( '/_email_(?:subject|body)\z/', $setting_name )
+				&& self::is_blank( $stored_value )
+			) ) {
+				return $stored_value;
 			}
 
 			// Array of defaults, now we have things setup above.
@@ -452,7 +481,7 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\Email_Templates' ) ) {
 			 */
 			$default_settings = \apply_filters( WP_2FA_PREFIX . 'mail_default_settings', $default_settings );
 
-			return $default_settings[ $setting_name ];
+			return $default_settings[ $setting_name ] ?? $stored_value;
 		}
 
 		/**

@@ -88,6 +88,7 @@ if ( ! class_exists( '\WP2FA\Passkeys\API_Register' ) ) {
 		 * @throws \Throwable - When unable to parse the JSON data.
 		 *
 		 * @since 3.0.0
+		 * @since 4.4.0 Consume the verified registration challenge before storing a new credential.
 		 */
 		public static function register_response_action( \WP_REST_Request $request ) {
 			$data = $request->get_body();
@@ -105,8 +106,8 @@ if ( ! class_exists( '\WP2FA\Passkeys\API_Register' ) ) {
 					return new \WP_Error( 'rest_forbidden', __( 'Passkeys are disabled for this account.', 'wp-2fa' ), array( 'status' => 403 ) );
 				}
 
-				$challenge = \get_transient( Source_Repository::REGISTRATION_CHALLENGE_PREFIX . $user->ID );
-				if ( ! is_string( $challenge ) || '' === $challenge ) {
+				$challenge = Authentication_Server::get_registration_challenge( (int) $user->ID );
+				if ( null === $challenge ) {
 					return new \WP_Error( 'invalid_request', __( 'Registration challenge expired.', 'wp-2fa' ), array( 'status' => 400 ) );
 				}
 
@@ -163,14 +164,18 @@ if ( ! class_exists( '\WP2FA\Passkeys\API_Register' ) ) {
 				$credential_id      = Web_Authn::get_raw_credential_id( $params['rawId'] );
 				$client_data_json   = Web_Authn::base64url_decode( $params['response']['clientDataJSON'] );
 				$attestation_object = Web_Authn::base64url_decode( $params['response']['attestationObject'] );
-				$challenge          = Web_Authn::base64url_decode( $challenge );
-
 				$attestation = $web_authn->process_create(
 					$client_data_json,
 					new Byte_Buffer( $attestation_object ),
-					$challenge,
+					Web_Authn::base64url_decode( $challenge ),
 					true, // Match the user verification required by the registration options.
 				);
+				if ( ! hash_equals( \base64_encode( $attestation->credential_id ), $credential_id ) ) {
+					return new \WP_Error( 'invalid_credential_id', __( 'The credential ID did not match the registration.', 'wp-2fa' ), array( 'status' => 400 ) );
+				}
+				if ( ! Authentication_Server::consume_registration_challenge( (int) $user->ID, $challenge ) ) {
+					return new \WP_Error( 'invalid_request', __( 'Registration challenge expired. Start the registration again.', 'wp-2fa' ), array( 'status' => 400 ) );
+				}
 
 				$data = array(
 					'user_id'       => $user_id,
@@ -180,8 +185,6 @@ if ( ! class_exists( '\WP2FA\Passkeys\API_Register' ) ) {
 					'last_used_at'  => null,
 					'passkey_name'  => $data['passkey_name'] ?? null,
 				);
-
-				\delete_transient( Source_Repository::REGISTRATION_CHALLENGE_PREFIX . $user->ID );
 
 				// Get platform from user agent; trim and sanitize to avoid storing excessively long or unsafe strings.
 				$user_agent = (string) $request->get_header( 'User-Agent' );
@@ -317,18 +320,20 @@ if ( ! class_exists( '\WP2FA\Passkeys\API_Register' ) ) {
 		}
 
 		/**
-		 * Returns result by ID or GET parameters
+		 * Enables or disables a stored passkey.
 		 *
 		 * @param \WP_REST_Request $request The request object.
 		 *
 		 * @return \WP_REST_Response|\WP_Error
 		 *
 		 * @since 3.0.0
+		 * @since 4.4.0 Supports an explicit desired state and updates only the current credential row.
 		 */
 		public static function register_enable_action( \WP_REST_Request $request ) {
 			$data = $request->get_json_params();
+			$info = $data['info'] ?? null;
 
-			if ( ! $data ) {
+			if ( ! is_array( $info ) || ( array_key_exists( 'enabled', $info ) && ! is_bool( $info['enabled'] ) ) ) {
 				return new \WP_Error( 'invalid_request', 'Invalid request.', array( 'status' => 400 ) );
 			}
 
@@ -339,23 +344,13 @@ if ( ! class_exists( '\WP2FA\Passkeys\API_Register' ) ) {
 			}
 
 			// Sanitize and validate fingerprint.
-			$fingerprint = isset( $data['info']['fingerprint'] ) ? sanitize_text_field( wp_unslash( $data['info']['fingerprint'] ) ) : '';
-			if ( '' === $fingerprint || ! preg_match( '/^[A-Za-z0-9\-_]{8,512}$/', $fingerprint ) ) {
+			$fingerprint = $info['fingerprint'] ?? null;
+			if ( ! is_string( $fingerprint ) || ! preg_match( '/^[A-Za-z0-9_-]{8,512}$/D', $fingerprint ) ) {
 				return new \WP_Error( 'invalid_request', __( 'Invalid fingerprint.', 'wp-2fa' ), array( 'status' => 400 ) );
 			}
 
-			if ( ! $fingerprint ) {
-				return new \WP_Error( 'invalid_request', 'Fingerprint param not exist.', array( 'status' => 400 ) );
-			}
-
-			$credential = Source_Repository::find_one_by_credential_id( $fingerprint );
-
-			if ( ! $credential ) {
-				return new \WP_Error( 'not_found', 'Fingerprint not found.', array( 'status' => 404 ) );
-			}
-
 			try {
-				$user_id = isset( $data['info']['user_id'] ) ? absint( $data['info']['user_id'] ) : 0;
+				$user_id = absint( $info['user_id'] ?? 0 );
 
 				$user = \get_user_by( 'ID', $user_id );
 
@@ -369,27 +364,15 @@ if ( ! class_exists( '\WP2FA\Passkeys\API_Register' ) ) {
 					return new \WP_Error( 'forbidden', __( 'Insufficient permissions.', 'wp-2fa' ), array( 'status' => 403 ) );
 				}
 
-				$meta_key = Source_Repository::PASSKEYS_META . $fingerprint;
-
-				$stored_meta = (string) \get_user_meta( $user->ID, $meta_key, true );
-				if ( '' === $stored_meta ) {
+				$record = Source_Repository::read_credential( (int) $user->ID, $fingerprint );
+				if ( null === $record ) {
 					return new \WP_Error( 'not_found', 'Fingerprint not found for current user.', array( 'status' => 404 ) );
 				}
 
-				$user_data = \json_decode( $stored_meta, true, 512, JSON_THROW_ON_ERROR );
-				if ( empty( $user_data['extra']['enabled'] ) && ! Passkeys::is_enabled( User_Helper::get_user_role( $user ) ) ) {
-					return new \WP_Error( 'rest_forbidden', __( 'Passkeys are disabled for this account.', 'wp-2fa' ), array( 'status' => 403 ) );
+				$error = Source_Repository::change_credential_enabled( $user, $record, $info['enabled'] ?? null );
+				if ( null !== $error ) {
+					return $error;
 				}
-
-
-				// Update the meta value.
-				if ( isset( $user_data['extra']['enabled'] ) ) {
-					$user_data['extra']['enabled'] = ! (bool) $user_data['extra']['enabled'];
-				} else {
-					$user_data['extra']['enabled'] = false;
-				}
-				$public_key_json = addcslashes( \wp_json_encode( $user_data, JSON_UNESCAPED_SLASHES ), '\\' );
-				\update_user_meta( $user->ID, $meta_key, $public_key_json );
 			} catch ( \Throwable $error ) {
 				if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
 					// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Server-side security logging only.

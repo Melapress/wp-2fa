@@ -35,6 +35,8 @@ if ( ! class_exists( '\WP2FA\Admin\Migrations\Wordfence_Migration_Page' ) ) {
 		 * Page and menu slug.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const MENU_SLUG = 'wp-2fa-wordfence-migration';
 
@@ -42,6 +44,8 @@ if ( ! class_exists( '\WP2FA\Admin\Migrations\Wordfence_Migration_Page' ) ) {
 		 * Set once the administrator has answered the prompt, either way.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const PROMPT_ANSWERED = 'wordfence_migration_prompt_answered';
 
@@ -51,6 +55,8 @@ if ( ! class_exists( '\WP2FA\Admin\Migrations\Wordfence_Migration_Page' ) ) {
 		 * Retained for administrators who acknowledged completion in an earlier version.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const COMPLETION_ACKNOWLEDGED = 'wordfence_migration_acknowledged';
 

@@ -35,7 +35,7 @@ if ( ! class_exists( '\WP2FA\Passkeys\API_Signin' ) ) {
 	class API_Signin {
 
 		/**
-		 * Returns result by ID or GET parameters
+		 * Return public passkey sign-in options.
 		 *
 		 * @param \WP_REST_Request $request The request object.
 		 *
@@ -43,6 +43,7 @@ if ( ! class_exists( '\WP2FA\Passkeys\API_Signin' ) ) {
 		 *
 		 * @since 3.0.0
 		 * @since 3.1.0 - Added request parameter.
+		 * @since 4.4.0 Return decoy options for identifiers without a passkey.
 		 */
 		public static function signin_request_action( \WP_REST_Request $request ) {
 			// Public endpoint: throttle by IP and bound the body size before any parsing.
@@ -57,85 +58,19 @@ if ( ! class_exists( '\WP2FA\Passkeys\API_Signin' ) ) {
 				return \rest_ensure_response( new \WP_Error( 'request_too_large', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 413 ) ) );
 			}
 
-			$data = $request->get_json_params();
-
-			$user = null;
-
-			/*
-			 * The same lookup as the AJAX transport: the login exactly as entered,
-			 * then the email. This took anything containing @ for an email, and
-			 * WordPress allows @ in a username - qa@local, with a different email,
-			 * could sign in with a passkey over AJAX and never over REST. The
-			 * strict sanitising of other logins turned some legacy usernames into
-			 * names nobody has, too.
-			 */
-			if ( ! empty( $data['user'] ) ) {
-				$user = Ajax_Passkeys::resolve_signin_user( $data['user'], false );
+			$data       = $request->get_json_params();
+			$identifier = isset( $data['user'] ) && is_string( $data['user'] ) ? trim( $data['user'] ) : '';
+			if ( '' === $identifier || strlen( $identifier ) > Passkeys_Rate_Limiter::MAX_USER_LEN ) {
+				return new \WP_Error( 'invalid_credentials', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) );
 			}
 
-			if ( ! $user ) {
-				// Avoid user enumeration by returning a generic error.
-				return \rest_ensure_response( new \WP_Error( 'invalid_credentials', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) ) );
+			$user = Ajax_Passkeys::resolve_signin_user( $identifier, false );
+			if ( $user && Passkeys_Rate_Limiter::account_exceeded( 'signin_request', (int) $user->ID ) ) {
+				// Use the same response as a request that cannot offer a credential.
+				$user = null;
 			}
 
-			// Optional secondary per-account bucket (off by default) — bounds IP-rotating abuse of one account.
-			$account_limited = Passkeys_Rate_Limiter::guard_rest_account( 'signin_request', (int) $user->ID );
-			if ( null !== $account_limited ) {
-				return \rest_ensure_response( $account_limited );
-			}
-
-			// leave if the user is not required to have 2FA enabled due to and exclusion rule.
-			// if ( User_Helper::is_excluded( $user->ID ) ) {
-			// Avoid user enumeration by returning a generic error.
-			// return \rest_ensure_response( new \WP_Error( 'invalid_credentials', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) ) );
-			// }
-
-			$public_key_credentials = Source_Repository::find_all_for_user( $user );
-			if ( ! empty( $public_key_credentials ) ) {
-				$allow_credentials = array();
-
-				foreach ( $public_key_credentials as $public_key_credential ) {
-					$allow_credentials[] = array(
-						'type' => 'public-key',
-						'id'   => $public_key_credential['credential_id'],
-					);
-				}
-			} else {
-				// Avoid disclosing whether a user exists or has passkeys.
-				return \rest_ensure_response( new \WP_Error( 'invalid_credentials', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) ) );
-			}
-
-			$request_id = \wp_generate_uuid4();
-
-			// Generate a base64url-encoded challenge (no padding) to match WebAuthn expectations.
-			$challenge = rtrim( strtr( base64_encode( random_bytes( 32 ) ), '+/', '-_' ), '=' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Required for WebAuthn base64url challenge
-
-			$options = array(
-				'challenge'        => $challenge,
-				'rpId'             => Web_Authn::get_relying_party_id(),
-				'allowCredentials' => $allow_credentials,
-				'userVerification' => 'required',
-				'timeout'          => 5 * 60 * 1000,
-				// No 'uid': the client never needs it, and returning it only when the
-				// account has a passkey told anyone asking which accounts exist.
-				// The user stays bound to the challenge through the stored copy below.
-			);
-
-			// Store the challenge in transient for 60 seconds, bound to the (optional) user id.
-			// For some hosting transient set to persistent object cache like Redis/Memcache. By default it stored in options table.
-			$challenge_payload = array(
-				'challenge' => $challenge,
-				'uid'       => $user ? (string) $user->ID : null,
-				'iat'       => time(),
-			);
-			\set_transient( Source_Repository::PASSKEYS_META . $request_id, $challenge_payload, 60 );
-
-			$response = array(
-				'options'    => $options,
-				'request_id' => $request_id,
-			);
-
-			return \rest_ensure_response( $response );
+			return \rest_ensure_response( Ajax_Passkeys::create_signin_options( $identifier, $user ) );
 		}
 
 		/**
@@ -158,13 +93,25 @@ if ( ! class_exists( '\WP2FA\Passkeys\API_Signin' ) ) {
 		}
 
 		/**
-		 * Returns result by ID or GET parameters
+		 * Return a public sign-in error without identifying the failed check.
+		 *
+		 * @return \WP_Error
+		 *
+		 * @since 4.4.0
+		 */
+		private static function signin_failure(): \WP_Error {
+			return new \WP_Error( 'invalid_credentials', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) );
+		}
+
+		/**
+		 * Verify the passkey assertion for the account bound to the challenge.
 		 *
 		 * @param \WP_REST_Request $request The request object.
 		 *
 		 * @return \WP_REST_Response|\WP_Error
 		 *
 		 * @since 3.0.0
+		 * @since 4.4.0 Require the original account, return a generic pre-verification error and persist only the credential that was verified.
 		 */
 		public static function signin_response_action( \WP_REST_Request $request ) {
 			// Public endpoint: throttle by IP and bound the body size before any parsing/crypto.
@@ -179,87 +126,32 @@ if ( ! class_exists( '\WP2FA\Passkeys\API_Signin' ) ) {
 				return \rest_ensure_response( new \WP_Error( 'request_too_large', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 413 ) ) );
 			}
 
-			$data = $request->get_json_params();
-
-			if ( ! $data ) {
-				return new \WP_Error( 'invalid_request', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) );
+			$data       = $request->get_json_params();
+			$request_id = is_array( $data ) ? ( $data['request_id'] ?? null ) : null;
+			if ( ! is_string( $request_id ) || ! \wp_is_uuid( $request_id, 4 ) ) {
+				return self::signin_failure();
 			}
 
-			$user = null;
-
-			// The same lookup as the request step, and as the AJAX transport.
-			if ( ! empty( $data['user'] ) ) {
-				$user = Ajax_Passkeys::resolve_signin_user( $data['user'], false );
-
-				if ( ! $user ) {
-					// Avoid user enumeration by returning a generic error.
-					return \rest_ensure_response( new \WP_Error( 'invalid_credentials', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) ) );
-				}
+			$asse_rep      = $data['asseResp'] ?? null;
+			$credential_id = Authentication_Server::signin_assertion_credential_id( $asse_rep );
+			if ( null === $credential_id ) {
+				return self::signin_failure();
 			}
 
-			$uid = $user ? (string) $user->ID : '';
-
-			// Optional secondary per-account bucket (off by default).
-			$account_limited = Passkeys_Rate_Limiter::guard_rest_account( 'signin_response', (int) $uid );
-			if ( null !== $account_limited ) {
-				return \rest_ensure_response( $account_limited );
-			}
-
-			$request_id = isset( $data['request_id'] ) ? (string) $data['request_id'] : '';
-			if ( '' === $request_id ) {
-				return new \WP_Error( 'invalid_request', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) );
-			}
-
-			// Get challenge from cache.
 			$stored = \get_transient( Source_Repository::PASSKEYS_META . $request_id );
-
-			// If not found or invalid, return a generic error.
-			if ( ! is_array( $stored ) || empty( $stored['challenge'] ) ) {
-				return new \WP_Error( 'invalid_challenge', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) );
+			if ( ! is_array( $stored ) || ! is_string( $stored['challenge'] ?? null ) || '' === $stored['challenge'] ) {
+				return self::signin_failure();
 			}
 
-			// If a uid was present at request time and differs now, fail generically.
-			if ( $uid && isset( $stored['uid'] ) && (string) $stored['uid'] !== (string) $uid ) {
-				return new \WP_Error( 'invalid_challenge', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) );
+			$user = Ajax_Passkeys::resolve_signin_user( $data['user'] ?? null, false );
+			if ( ! $user || (string) ( $stored['uid'] ?? '' ) !== (string) $user->ID || Passkeys_Rate_Limiter::account_exceeded( 'signin_response', (int) $user->ID ) ) {
+				return self::signin_failure();
 			}
-
-			$challenge = (string) $stored['challenge'];
-
-			$asse_rep = $data['asseResp'] ?? array();
-			// rawId a string, as the AJAX transport requires: a JSON array cast to the
-			// string "Array", passed the format check below, and reached a decoder
-			// that only takes strings - a TypeError, after the challenge was spent.
-			if ( ! is_array( $asse_rep ) || empty( $asse_rep['rawId'] ) || ! is_string( $asse_rep['rawId'] ) || empty( $asse_rep['response'] ) || ! is_array( $asse_rep['response'] ) ) {
-				return new \WP_Error( 'invalid_request', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) );
-			}
-			foreach ( array( 'clientDataJSON', 'authenticatorData', 'signature' ) as $required_key ) {
-				if ( empty( $asse_rep['response'][ $required_key ] ) || ! is_string( $asse_rep['response'][ $required_key ] ) ) {
-					return new \WP_Error( 'invalid_request', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) );
-				}
-			}
-
-			// Validate base64url encoding for WebAuthn fields to avoid malformed input reaching decoder.
-			$b64url_re       = '/^[A-Za-z0-9\\-_]+=*$/';
-			$raw_id_b64      = $asse_rep['rawId'];
-			$client_data_b64 = (string) ( $asse_rep['response']['clientDataJSON'] ?? '' );
-			$auth_data_b64   = (string) ( $asse_rep['response']['authenticatorData'] ?? '' );
-			$signature_b64   = (string) ( $asse_rep['response']['signature'] ?? '' );
-
-			if ( ! preg_match( $b64url_re, $raw_id_b64 ) || ! preg_match( $b64url_re, $client_data_b64 ) || ! preg_match( $b64url_re, $auth_data_b64 ) || ! preg_match( $b64url_re, $signature_b64 ) ) {
-				return new \WP_Error( 'invalid_request', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) );
-			}
-
-			// Decoded before the challenge is claimed: input that cannot even be read
-			// is refused without spending the user's challenge.
-			try {
-				$credential_id = Web_Authn::get_raw_credential_id( $raw_id_b64 );
-			} catch ( \Throwable $e ) {
-				return new \WP_Error( 'invalid_request', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) );
-			}
+			$uid = (int) $user->ID;
 
 			// Atomically claim the challenge. A replay racing this request must lose.
 			if ( ! \delete_transient( Source_Repository::PASSKEYS_META . $request_id ) ) {
-				return new \WP_Error( 'invalid_challenge', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) );
+				return self::signin_failure();
 			}
 
 			$webauthn = new Web_Authn(
@@ -267,37 +159,20 @@ if ( ! class_exists( '\WP2FA\Passkeys\API_Signin' ) ) {
 				Web_Authn::get_relying_party_id()
 			);
 
-			if ( ! class_exists( 'ParagonIE_Sodium_Core_Base64_UrlSafe', false ) ) {
-				require_once ABSPATH . WPINC . '/sodium_compat/src/Core/Base64/UrlSafe.php';
-				require_once ABSPATH . WPINC . '/sodium_compat/src/Core/Util.php';
+			$record = Source_Repository::read_signin_credential( $uid, $credential_id );
+			if ( null === $record ) {
+				return self::signin_failure();
 			}
-
-			$meta_key = Source_Repository::PASSKEYS_META . \ParagonIE_Sodium_Core_Base64_UrlSafe::encodeUnpadded( $credential_id );
-
-			try {
-				$user_data = \json_decode( (string) \get_user_meta( $uid, $meta_key, true ), true, 512, JSON_THROW_ON_ERROR );
-			} catch ( \JsonException $exception ) {
-				$user_data = null;
-			}
-
-			if ( null === $user_data || empty( $user_data ) ) {
-				// Do not disclose whether a passkey exists.
-				return \rest_ensure_response(
-					array(
-						'status'  => 'unverified',
-						'message' => __( 'Invalid credentials.', 'wp-2fa' ),
-					)
-				);
-			}
+			$user_data = $record['data'];
 
 			try {
 				$previous_signature_counter = isset( $user_data['extra']['signature_counter'] ) ? (int) $user_data['extra']['signature_counter'] : null;
-				$verification_result         = $webauthn->process_get(
+				$webauthn->process_get(
 					Web_Authn::base64url_decode( $asse_rep['response']['clientDataJSON'] ),
 					Web_Authn::base64url_decode( $asse_rep['response']['authenticatorData'] ),
 					Web_Authn::base64url_decode( $asse_rep['response']['signature'] ),
 					$user_data['extra']['public_key'],
-					Web_Authn::base64url_decode( $challenge ),
+					Web_Authn::base64url_decode( $stored['challenge'] ),
 					$previous_signature_counter,
 					true
 				);
@@ -307,12 +182,12 @@ if ( ! class_exists( '\WP2FA\Passkeys\API_Signin' ) ) {
 					// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Logging verification details server-side for diagnostics.
 					\error_log( 'Passkey verification failed: ' . $e->getMessage() );
 				}
-				return new \WP_Error( 'verification_failed', __( 'Invalid credentials.', 'wp-2fa' ), array( 'status' => 400 ) );
+				return self::signin_failure();
 			}
 
 			try {
-				if ( Passkeys::is_enabled( User_Helper::get_user_role( (int) $uid ) ) ) {
-					if ( empty( $user_data['extra']['enabled'] ) ) {
+				if ( Passkeys::is_enabled( User_Helper::get_user_role( $user ) ) ) {
+					if ( ! Source_Repository::is_active_credential( $user_data['extra'] ) ) {
 						return \rest_ensure_response(
 							array(
 								'status'  => 'unverified',
@@ -343,8 +218,9 @@ if ( ! class_exists( '\WP2FA\Passkeys\API_Signin' ) ) {
 
 					// Persist every verified assertion, even when this login outcome is refused.
 					$user_data['extra']['last_used'] = time();
-					$public_key_json                 = addcslashes( \wp_json_encode( $user_data, JSON_UNESCAPED_SLASHES ), '\\' );
-					\update_user_meta( $uid, $meta_key, $public_key_json );
+					if ( ! Source_Repository::update_credential( $record, $user_data ) ) {
+						return self::signin_failure();
+					}
 
 					if ( Pending_2FA_Helper::OUTCOME_REFUSE === $outcome ) {
 						return \rest_ensure_response(

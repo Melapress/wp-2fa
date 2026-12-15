@@ -15,6 +15,7 @@ use WP2FA\Core;
 use WP2FA\WP2FA;
 use WP2FA\Methods\TOTP;
 use WP2FA\Methods\Email;
+use WP2FA\Authenticator\Login;
 use WP2FA\Utils\User_Utils;
 use WP2FA\Admin\Settings_Page;
 use WP2FA\Methods\Backup_Codes;
@@ -40,6 +41,8 @@ use WP2FA\Admin\SettingsPages\Setup_Wizard_New;
 if ( ! class_exists( '\WP2FA\Admin\Setup_Wizard' ) ) {
 	/**
 	 * Our class for creating a step by step wizard for easy configuration.
+	 *
+	 * @since 4.3.0
 	 */
 	class Setup_Wizard {
 
@@ -269,10 +272,11 @@ if ( ! class_exists( '\WP2FA\Admin\Setup_Wizard' ) ) {
 			\wp_enqueue_script(
 				'wp_2fa_admin',
 				Core\script_url( 'admin', 'admin' ),
-				array( 'jquery-ui-widget', 'jquery-ui-core', 'jquery-ui-autocomplete' ),
+				array( 'jquery-ui-widget', 'jquery-ui-core', 'jquery-ui-autocomplete', 'wp-i18n' ),
 				WP_2FA_VERSION,
 				true
 			);
+			\wp_set_script_translations( 'wp_2fa_admin', 'wp-2fa', WP_2FA_PATH . 'languages' );
 
 			\wp_enqueue_script(
 				'wp_2fa_micromodal',
@@ -630,21 +634,45 @@ if ( ! class_exists( '\WP2FA\Admin\Setup_Wizard' ) ) {
 		}
 
 		/**
-		 * Send email with fresh code, or to setup email 2fa.
+		 * Resolve the address an authenticated user may verify during email setup.
 		 *
-		 * @param int    $user_id - User id we want to send the message to.
-		 * @param string $nominated_email_address - The user custom address to use (name of the meta key to check for).
-		 * @param bool   $is_reset_protection - That call is for reset code.
-		 * @param string $reset_challenge_url - Unused; retained for backward compatibility.
+		 * @param \WP_User $user      Account being enrolled.
+		 * @param string   $requested Custom address, or empty for the account address.
+		 * @return string The allowed address, or empty for an invalid or disallowed address.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function email_setup_recipient( \WP_User $user, string $requested ): string {
+			$email = \sanitize_email( '' === trim( $requested ) ? $user->user_email : $requested );
+			if ( ! \is_email( $email ) ) {
+				return '';
+			}
+			if ( $email !== $user->user_email && ! Settings_Utils::get_setting_role( User_Helper::get_user_role( $user ), 'specify-email_hotp' ) ) {
+				return '';
+			}
+			return $email;
+		}
+
+		/**
+		 * Send a fresh code for an email challenge.
+		 *
+		 * @param int    $user_id                 User receiving the message.
+		 * @param string $nominated_email_address Recipient selector.
+		 * @param bool   $is_reset_protection     Whether the password reset template is used.
+		 * @param string $reset_challenge_url     Unused and retained for backward compatibility.
+		 * @param string $purpose                 Purpose of the email challenge.
+		 * @param string $transaction             Verified challenge identifier.
 		 *
 		 * @return bool
 		 *
 		 * @since 2.8.0
+		 * @since 4.4.0 Added email code purpose and transaction binding.
 		 */
-		public static function send_authentication_setup_email( $user_id, $nominated_email_address = 'nominated_email_address', $is_reset_protection = false, $reset_challenge_url = '' ) {
+		public static function send_authentication_setup_email( $user_id, $nominated_email_address = 'nominated_email_address', $is_reset_protection = false, $reset_challenge_url = '', string $purpose = '', string $transaction = '' ) {
+			$is_setup = '' === $purpose && \wp_doing_ajax();
 
-			if ( \wp_doing_ajax() ) {
-				$nonce = isset( $_POST['nonce'] ) ? \sanitize_text_field( \wp_unslash( $_POST['nonce'] ) ) : '';
+			if ( $is_setup ) {
+				$nonce = isset( $_POST['nonce'] ) && is_string( $_POST['nonce'] ) ? \sanitize_text_field( \wp_unslash( $_POST['nonce'] ) ) : '';
 				if ( ! \wp_verify_nonce( $nonce, 'wp-2fa-send-setup-email' ) ) {
 					\wp_send_json_error( new \WP_Error( 400, \esc_html__( 'Nonce checking failed', 'wp-2fa' ) ), 400 );
 					return false;
@@ -654,133 +682,110 @@ if ( ! class_exists( '\WP2FA\Admin\Setup_Wizard' ) ) {
 					\wp_send_json_error( new \WP_Error( 429, \esc_html__( 'Rate limit exceeded. Please try again later.', 'wp-2fa' ) ), 429 );
 					return false;
 				}
-
-				unset( $user_id );
 			}
 
-			if ( empty( $user_id ) ) {
-				$user = \wp_get_current_user();
-			} else {
-				$user = \get_userdata( $user_id );
-			}
-
-			if ( ! $user ) {
+			$user = $is_setup || empty( $user_id ) ? \wp_get_current_user() : \get_userdata( $user_id );
+			if ( ! $user || ! $user->exists() ) {
 				return false;
 			}
 
-			// Grab email address if it's provided.
-			$email = \sanitize_email( $user->user_email );
-
-			if ( isset( $_POST['email_address'] ) && ! empty( trim( $_POST['email_address'] ) ) ) {
-				$email = \sanitize_email( \wp_unslash( $_POST['email_address'] ) );
-
-				if ( ! \is_email( $email ) ) {
-					if ( \wp_doing_ajax() && isset( $_POST['nonce'] ) ) {
-						\wp_send_json_error( new \WP_Error( 400, \esc_html__( 'Please use a valid email address', 'wp-2fa' ) ), 400 );
-						return false;
-					}
-
+			if ( $is_setup ) {
+				$requested     = isset( $_POST['email_address'] ) && is_string( $_POST['email_address'] ) ? \wp_unslash( $_POST['email_address'] ) : '';
+				$email_address = self::email_setup_recipient( $user, $requested );
+				if ( '' === $email_address ) {
+					\wp_send_json_error( new \WP_Error( 400, \esc_html__( 'Please use a valid email address allowed by your 2FA policy.', 'wp-2fa' ) ), 400 );
 					return false;
 				}
-
-				if ( ! Settings_Utils::get_setting_role( User_Helper::get_user_role( $user ), 'specify-email_hotp' ) ) {
-					\wp_send_json_error( new \WP_Error( 400, \esc_html__( 'The email address in the request does not match the user\'s email address. Please try again.', 'wp-2fa' ) ), 400 );
-
-					return false;
-				}
-			}
-
-			$email_address = '';
-
-			// Only this authenticated AJAX request can name an arbitrary recipient; bind
-			// the code about to be sent to that exact address so a later commit cannot
-			// nominate a different, unverified one for it.
-			$is_authenticated_setup_request = \wp_doing_ajax() && isset( $_POST['nonce'] );
-
-			if ( $is_authenticated_setup_request ) {
-				$email_address = $email;
-			} elseif ( ! empty( $nominated_email_address ) ) {
-				if ( 'nominated_email_address' === $nominated_email_address ) {
-					$email_address = User_Helper::get_nominated_email_for_user( $user );
-				} elseif ( 'backup_email_address' === $nominated_email_address ) {
-					$email_address = User_Helper::get_backup_email_for_user( $user );
-				}
+				$purpose     = 'setup';
+				$transaction = \wp_get_session_token();
+			} elseif ( '' !== $purpose ) {
+				$email_address = Login::email_challenge_recipient( $user, $purpose );
+			} elseif ( 'nominated_email_address' === $nominated_email_address ) {
+				$email_address = User_Helper::get_nominated_email_for_user( $user );
+			} elseif ( 'backup_email_address' === $nominated_email_address ) {
+				$email_address = User_Helper::get_backup_email_for_user( $user );
 			} else {
 				$email_address = $user->user_email;
 			}
 
-			// Generate a token and setup email.
-			$token = Authentication::generate_token( $user->ID );
-
-			// @free:start
-			/*
-			 * The code's lifetime. Premium records it in the per-provider
-			 * transient below; free had nothing, so an emailed code stayed valid
-			 * until used, however old. Free sets the same transient, carrying the
-			 * issue time rather than the code itself, and get_user_token() refuses
-			 * a code once it is gone.
-			 *
-			 * This has to come before the premium block: unbuilt source runs both,
-			 * and premium's value is the one it compares codes against.
-			 */
-			$free_period = (int) Settings_Utils::get_setting_role( User_Helper::get_user_role( $user ), 'email-code-period', true ) * MINUTE_IN_SECONDS;
-			$free_period = (int) \apply_filters( WP_2FA_PREFIX . 'email_code_period', $free_period );
-			if ( $free_period <= 0 ) {
-				$free_period = 5 * MINUTE_IN_SECONDS;
-			}
-			\set_transient( 'wp_2fa_code_login_' . $user->ID, time(), $free_period );
-			if ( $is_authenticated_setup_request ) {
-				\set_transient( 'wp_2fa_pending_email_recipient_' . $user->ID, $email_address, $free_period );
-			}
-			// @free:end
-
-
-			/*
-			 * The token goes to the subject as well as the body.
-			 *
-			 * {login_code} is offered in the settings UI for every one of these
-			 * templates — the tag list comes from
-			 * Email_Templates::get_mail_template_tags() and is not filtered per
-			 * field — so an administrator can put it in a subject line and the
-			 * screen gives no hint that it will not work there. Without the token
-			 * the tag resolves to an empty string, silently, and the subject reads
-			 * "Your code is  for Example" with a hole where the code should be.
-			 *
-			 * The setup-code branch below already passed it, which is why the
-			 * feature appeared to work when tested against that email and not
-			 * against the login one.
-			 */
-			if ( $is_reset_protection ) {
-				$subject = wp_strip_all_tags( Email_Templates::replace_email_strings( Email_Templates::get_wp2fa_email_templates( 'reset_password_code_email_subject' ), $user->ID, $token ) );
-				$message = wpautop( Email_Templates::replace_email_strings( Email_Templates::get_wp2fa_email_templates( 'reset_password_code_email_body' ), $user->ID, $token ) );
-			} elseif ( wp_doing_ajax() && isset( $_POST['nonce'] ) ) {
-				$subject = wp_strip_all_tags( Email_Templates::replace_email_strings( Email_Templates::get_wp2fa_email_templates( 'login_code_setup_email_subject' ), $user->ID, $token ) );
-				$message = wpautop( Email_Templates::replace_email_strings( Email_Templates::get_wp2fa_email_templates( 'login_code_setup_email_body' ), $user->ID, $token ) );
-			} else {
-				$subject = wp_strip_all_tags( Email_Templates::replace_email_strings( Email_Templates::get_wp2fa_email_templates( 'login_code_email_subject' ), $user->ID, $token ) );
-				$message = wpautop( Email_Templates::replace_email_strings( Email_Templates::get_wp2fa_email_templates( 'login_code_email_body' ), $user->ID, $token ) );
-			}
-
-			// @free:start
-			$message .= '<p>' . \esc_html__( 'Email sent by', 'wp-2fa' );
-			$message .= ' <a href="https://melapress.com/wordpress-2fa/?&utm_source=plugin&utm_medium=wp2fa&utm_campaign=melapress_wp_2fa_plugin_link" target="_blank">' . \esc_html__( 'WP 2FA plugin.', 'wp-2fa' ) . '</a>';
-			$message .= '</p>';
-			// @free:end
-
-			// If we have a nonce posted, check it.
-			if ( \wp_doing_ajax() && isset( $_POST['nonce'] ) ) {
-				$mail_sent = Settings_Page::send_email( $email_address, $subject, $message );
-				if ( ! $mail_sent ) {
-					\wp_send_json_error( new \WP_Error( 500, \esc_html__( 'Email sending failed', 'wp-2fa' ) ), 400 );
+			if ( '' === $purpose ) {
+				$purpose = $is_reset_protection ? 'reset' : ( 'backup_email_address' === $nominated_email_address ? 'backup_email' : Email::METHOD_NAME );
+				if ( '' === $transaction && ! $is_reset_protection ) {
+					$transaction = Login::active_email_code_transaction( $user ) ?? '';
+				}
+				if ( '' === $transaction ) {
 					return false;
 				}
-
-				\wp_send_json_success( new \WP_Error( 200, \esc_html__( 'Email sent successfully', 'wp-2fa' ) ), 200 );
-
-				return $mail_sent;
 			}
 
-			return Settings_Page::send_email( $email_address, $subject, $message );
+			$email_address = \sanitize_email( $email_address );
+			if ( ! \is_email( $email_address ) ) {
+				return false;
+			}
+
+			$period_setting = 'email-code-period';
+			$period = (int) Settings_Utils::get_setting_role( User_Helper::get_user_role( $user ), $period_setting, true ) * MINUTE_IN_SECONDS;
+
+
+			/**
+			 * Filters the email code lifetime in seconds.
+			 *
+			 * @param int $period Default lifetime.
+			 *
+			 * @since 2.2.0
+			 */
+			$period      = (int) \apply_filters( WP_2FA_PREFIX . 'email_code_period', $period );
+			$period      = $period > 0 ? $period : 5 * MINUTE_IN_SECONDS;
+			$delivery_id = '';
+			$token       = Authentication::issue_email_code( $user, $purpose, $email_address, $transaction, $period, $delivery_id, ! $is_setup );
+			if ( '' === $token ) {
+				if ( $is_setup ) {
+					\wp_send_json_error( new \WP_Error( 500, \esc_html__( 'Email sending failed', 'wp-2fa' ) ), 400 );
+				}
+				return false;
+			}
+
+			// Login code tags can be used in both the subject and the body.
+			$mail_sent = false;
+			try {
+				if ( $is_reset_protection ) {
+					$subject = wp_strip_all_tags( Email_Templates::replace_email_strings( Email_Templates::get_wp2fa_email_templates( 'reset_password_code_email_subject' ), $user->ID, $token ) );
+					$message = wpautop( Email_Templates::replace_email_strings( Email_Templates::get_wp2fa_email_templates( 'reset_password_code_email_body' ), $user->ID, $token ) );
+				} elseif ( $is_setup ) {
+					$subject = wp_strip_all_tags( Email_Templates::replace_email_strings( Email_Templates::get_wp2fa_email_templates( 'login_code_setup_email_subject' ), $user->ID, $token ) );
+					$message = wpautop( Email_Templates::replace_email_strings( Email_Templates::get_wp2fa_email_templates( 'login_code_setup_email_body' ), $user->ID, $token ) );
+				} else {
+					$subject = wp_strip_all_tags( Email_Templates::replace_email_strings( Email_Templates::get_wp2fa_email_templates( 'login_code_email_subject' ), $user->ID, $token ) );
+					$message = wpautop( Email_Templates::replace_email_strings( Email_Templates::get_wp2fa_email_templates( 'login_code_email_body' ), $user->ID, $token ) );
+				}
+
+				// @free:start
+				$message .= '<p>' . \esc_html__( 'Email sent by', 'wp-2fa' );
+				$message .= ' <a href="https://melapress.com/wordpress-2fa/?&utm_source=plugin&utm_medium=wp2fa&utm_campaign=melapress_wp_2fa_plugin_link" target="_blank">' . \esc_html__( 'WP 2FA plugin.', 'wp-2fa' ) . '</a>';
+				$message .= '</p>';
+				// @free:end
+
+				$mail_sent = Settings_Page::send_email( $email_address, $subject, $message );
+			} catch ( \Throwable $error ) {
+				if ( ! $is_setup ) {
+					throw $error;
+				}
+			} finally {
+				if ( ! $is_setup ) {
+					$mail_sent = Authentication::finish_email_code_delivery( $user, $purpose, $transaction, $delivery_id, $mail_sent );
+				} elseif ( ! $mail_sent ) {
+					Authentication::discard_email_code( $user, $purpose, $transaction, $delivery_id );
+				}
+			}
+			if ( ! $mail_sent ) {
+				if ( $is_setup ) {
+					\wp_send_json_error( new \WP_Error( 500, \esc_html__( 'Email sending failed', 'wp-2fa' ) ), 400 );
+				}
+			} elseif ( $is_setup ) {
+				\wp_send_json_success( new \WP_Error( 200, \esc_html__( 'Email sent successfully', 'wp-2fa' ) ), 200 );
+			}
+
+			return $mail_sent;
 		}
 
 		/**

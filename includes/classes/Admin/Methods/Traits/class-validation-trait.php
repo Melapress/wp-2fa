@@ -32,6 +32,8 @@ if ( ! class_exists( '\WP2FA\Admin\Methods\Traits\Validation' ) ) {
 		 * @param string|null $token - The token to validate.
 		 *
 		 * @return array
+		 *
+		 * @since 4.3.0
 		 */
 		public static function api_login_validate( array $valid, int $user_id, ?string $token ): array {
 			if ( ! Settings::is_provider_enabled_for_role( User_Helper::get_user_role( $user_id ), static::METHOD_NAME ) ) {
@@ -76,6 +78,8 @@ if ( ! class_exists( '\WP2FA\Admin\Methods\Traits\Validation' ) ) {
 		 * @param string   $token - The token.
 		 *
 		 * @return bool
+		 *
+		 * @since 4.3.0
 		 */
 		abstract protected static function validate_token( \WP_User $user, string $token ): bool;
 	}
