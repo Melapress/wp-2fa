@@ -48,6 +48,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * EDD store URL.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const STORE_URL = 'https://store.melapress.com/';
 
@@ -60,6 +62,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * why EDD is left unavailable by default. Set both before enabling it.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		public const ITEM_ID_PREMIUM = 271;
 
@@ -69,6 +73,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * TODO(review): placeholder — see ITEM_ID_PREMIUM above.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		public const ITEM_ID_ENTERPRISE = 274;
 
@@ -76,6 +82,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * Prefix for AJAX action names.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const AJAX_PREFIX = 'wp2fa_edd_';
 
@@ -83,6 +91,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * Nonce action name for license AJAX requests.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const NONCE_ACTION = 'wp2fa_edd_license';
 
@@ -90,6 +100,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * Script handle for the license JS.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const SCRIPT_HANDLE = 'edd-licensing';
 
@@ -103,6 +115,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * Option name for storing license key.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const LICENSE_KEY_OPTION = 'wp2fa_edd_license_key';
 
@@ -110,6 +124,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * Option name for storing license status.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const LICENSE_STATUS_OPTION = 'wp2fa_edd_license_status';
 
@@ -117,6 +133,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * Option name for storing license data.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const LICENSE_DATA_OPTION = 'wp2fa_edd_license_data';
 
@@ -124,6 +142,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * Transient name for caching license checks.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const LICENSE_CHECK_TRANSIENT = 'wp2fa_edd_license_check';
 
@@ -131,6 +151,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * Option name for premium status fast-path check.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const PREMIUM_OPTION = 'wp2fa_edd_premium';
 
@@ -139,6 +161,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * Controls how often the license status is re-validated with the store.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		public const LICENSE_CHECK_INTERVAL = 2 * DAY_IN_SECONDS;
 
@@ -149,6 +173,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * inconclusively.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const LAST_VALID_OPTION = 'wp2fa_edd_license_last_valid';
 
@@ -158,6 +184,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * request rather than about the license itself.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		public const CHECK_GRACE_PERIOD = 7 * DAY_IN_SECONDS;
 
@@ -168,6 +196,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * POST on every single admin page load.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		public const CHECK_RETRY_INTERVAL = HOUR_IN_SECONDS;
 
@@ -178,6 +208,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * and an inconclusive result is handled gracefully.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		public const CHECK_TIMEOUT = 5;
 
@@ -190,6 +222,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Provider' ) ) {
 		 * the license, so it goes through the grace window instead.
 		 *
 		 * @var string[]
+		 *
+		 * @since 4.3.0
 		 */
 		public const AUTHORITATIVE_NEGATIVE_STATUSES = array( 'expired', 'disabled', 'revoked' );
 

@@ -241,6 +241,8 @@ use WP2FA\Admin\Helpers\MLS_Cross_Sell;
 					 * 'description' (string) - A description for the dialog, shown in the settings page.
 					 * 'type' (string) - The type of input to use in the settings page. Can be 'text' or 'editor'. Default is 'editor'.
 					 * 'note' (string) - A note about the dialog, shown in the settings page.
+					 *
+					 * @since 4.3.0
 					 */
 					$customized_content_dialogs = \apply_filters( WP_2FA_PREFIX . 'customizable_content_dialogs', $customized_content_dialogs );
 

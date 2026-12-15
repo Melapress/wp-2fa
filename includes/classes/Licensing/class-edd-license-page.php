@@ -40,6 +40,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_License_Page' ) ) {
 		 * References the canonical constant in Licensing_Factory.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		const PAGE_SLUG = Licensing_Factory::UNIFIED_LICENSE_PAGE_SLUG;
 

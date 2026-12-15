@@ -67,25 +67,41 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\API\API_Login' ) ) {
 		 * Once the attempts are used up there is nothing to retry with: the caller
 		 * sends the user back to the login screen instead.
 		 *
-		 * @param \WP_User $user The user who just failed an attempt.
+		 * @param \WP_User $user          The user who just failed an attempt.
+		 * @param string   $transaction   The email challenge to continue.
+		 * @param string   $password_hash Password hash from the verified first factor.
 		 *
 		 * @return string The new nonce, or '' when locked or none could be made.
 		 *
 		 * @since 4.2.0
+		 * @since 4.4.0 Preserve the email challenge and first-factor password hash across retries.
 		 */
-		private static function retry_after_failure( \WP_User $user ): string {
+		private static function retry_after_failure( \WP_User $user, string $transaction, string $password_hash ): string {
 			if ( self::second_factor_locked( $user ) ) {
 				return '';
 			}
 
-			$fresh = Login::create_login_nonce( $user->ID );
+			$fresh = Login::create_login_nonce( $user->ID, 'login_2fa', null, $transaction, $password_hash );
 
 			return ( \is_array( $fresh ) && ! empty( $fresh['key'] ) ) ? (string) $fresh['key'] : '';
 		}
 
-		private static function reject_second_factor( \WP_User $user, string $login_nonce ): void {
-			Login::consume_login_nonce( $user->ID, $login_nonce );
+		/**
+		 * Retire the rejected challenge before permitting a retry.
+		 *
+		 * @param \WP_User $user        Account being verified.
+		 * @param string   $login_nonce Nonce for the rejected challenge.
+		 * @return bool Whether this request retired the challenge.
+		 *
+		 * @since 4.2.0
+		 * @since 4.4.0 Require the atomic claim to succeed before issuing a retry.
+		 */
+		private static function reject_second_factor( \WP_User $user, string $login_nonce ): bool {
+			if ( ! Login::consume_login_nonce( $user->ID, $login_nonce ) ) {
+				return false;
+			}
 			\do_action( 'wp_login_failed', $user->user_login, new \WP_Error( 'authentication_failed', __( 'Invalid verification code.', 'wp-2fa' ) ) );
+			return true;
 		}
 
 		/**
@@ -96,6 +112,7 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\API\API_Login' ) ) {
 		 * @return \WP_REST_Response|\WP_Error
 		 *
 		 * @since 3.0.0
+		 * @since 4.4.0 Claim the login nonce before invoking provider callbacks.
 		 */
 		public static function validate_provider( \WP_REST_Request $request ) {
 
@@ -112,11 +129,30 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\API\API_Login' ) ) {
 				return new \WP_Error( 'invalid_request', 'Authentication failed.', array( 'status' => 400 ) );
 			}
 
-			// Verify the login nonce from user meta - this is our primary auth mechanism.
+			// Own this challenge before any attempt is counted or provider code is invoked.
 			$login_nonce = \sanitize_text_field( $request_parameters['login_nonce'] );
-			if ( true !== Login::verify_login_nonce( $user_id, $login_nonce ) ) {
+			if ( ! Login::claim_login_nonce( $user_id, $login_nonce ) ) {
 				return new \WP_Error( 'invalid_request', 'Authentication failed.', array( 'status' => 403 ) );
 			}
+			try {
+				return self::validate_claimed_provider( $user, $login_nonce, $request_parameters );
+			} finally {
+				Login::release_login_nonce( $user_id, $login_nonce );
+			}
+		}
+
+		/**
+		 * Validate the provider answer after taking ownership of its login challenge.
+		 *
+		 * @param \WP_User $user               Account being verified.
+		 * @param string   $login_nonce        Claimed challenge nonce.
+		 * @param array    $request_parameters The REST request parameters.
+		 * @return \WP_REST_Response|\WP_Error
+		 *
+		 * @since 4.4.0
+		 */
+		private static function validate_claimed_provider( \WP_User $user, string $login_nonce, array $request_parameters ) {
+			$user_id = (int) $user->ID;
 
 			if ( self::second_factor_locked( $user ) || ! self::reserve_second_factor_attempt( $user ) ) {
 				Login::consume_login_nonce( $user_id, $login_nonce );
@@ -134,6 +170,9 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\API\API_Login' ) ) {
 				Login::destroy_current_session_for_user( \wp_get_current_user() );
 				\wp_clear_auth_cookie();
 			}
+
+			$transaction   = Login::email_code_transaction( $user_id, $login_nonce );
+			$password_hash = $user->user_pass;
 
 			// Set once the session is issued, so a throw after that point - in a
 			// third-party hook, say - is not held against a user who got in.
@@ -185,7 +224,21 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\API\API_Login' ) ) {
 
 				$valid = array( 'valid' => false );
 
-				$valid = \apply_filters( WP_2FA_PREFIX . 'validate_login_api', $valid, $user_id, $token, $provider );
+				$selected_provider = \sanitize_text_field( $request_parameters['provider'] );
+				/**
+				 * Filters the result of REST login challenge verification.
+				 *
+				 * @param array       $valid             Current validation result.
+				 * @param int         $user_id           Account being verified.
+				 * @param string      $token             Submitted verification code.
+				 * @param string      $provider          Account's primary provider.
+				 * @param string      $transaction       Verified email challenge identifier.
+				 * @param string      $selected_provider Provider selected on the challenge form.
+				 *
+				 * @since 3.0.0
+				 * @since 4.4.0 Pass the email transaction and selected provider.
+				 */
+				$valid = \apply_filters( WP_2FA_PREFIX . 'validate_login_api', $valid, $user_id, $token, $provider, $transaction, $selected_provider );
 
 				$redirect_to = '';
 
@@ -249,7 +302,9 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\API\API_Login' ) ) {
 					self::clear_login_attempts( $user );
 
 				} else {
-					self::reject_second_factor( $user, $login_nonce );
+					if ( ! self::reject_second_factor( $user, $login_nonce ) ) {
+						return new \WP_Error( 'invalid_request', 'Authentication failed.', array( 'status' => 403 ) );
+					}
 					$provider = \sanitize_text_field( $request_parameters['provider'] ?? '' );
 					if ( $provider && isset( $valid[ $provider ] ) && isset( $valid[ $provider ]['error'] ) ) {
 						$message = \esc_html( $valid[ $provider ]['error'] );
@@ -266,7 +321,7 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\API\API_Login' ) ) {
 					self::increase_login_attempts( $user );
 					$session_spent = ! self::check_number_of_attempts( $user );
 
-					$retry = ( $session_spent ? '' : self::retry_after_failure( $user ) );
+					$retry = ( $session_spent ? '' : self::retry_after_failure( $user, $transaction, $password_hash ) );
 					if ( self::second_factor_locked( $user ) ) {
 						$message     = \esc_html( self::second_factor_lock_message( $user ) );
 						$redirect_to = \wp_login_url();
@@ -295,10 +350,8 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\API\API_Login' ) ) {
 
 				$error_data = array( 'status' => 400 );
 
-				if ( ! $signed_in ) {
-					self::reject_second_factor( $user, $login_nonce );
-
-					$retry = self::retry_after_failure( $user );
+				if ( ! $signed_in && self::reject_second_factor( $user, $login_nonce ) ) {
+					$retry = self::retry_after_failure( $user, $transaction, $password_hash );
 					if ( '' !== $retry ) {
 						$error_data['login_nonce'] = $retry;
 					}
@@ -312,7 +365,7 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\API\API_Login' ) ) {
 				'message'     => $message,
 				// The script navigates straight to this, so it gets the same
 				// allowed-hosts check core applies to login_redirect's output.
-				'redirect_to' => \esc_url_raw( Login::safe_redirect_target( $redirect_to ) ),
+				'redirect_to' => \esc_url_raw( Login::safe_redirect_target( $redirect_to, $login_nonce ) ),
 			);
 
 			if ( '' !== $retry_nonce ) {

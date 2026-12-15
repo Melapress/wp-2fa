@@ -20,6 +20,8 @@ if ( ! class_exists( '\WP2FA\Admin\Docs_And_Support' ) ) {
 
 	/**
 	 * Handles the Docs and Support admin page.
+	 *
+	 * @since 4.3.0
 	 */
 	class Docs_And_Support {
 
@@ -86,6 +88,8 @@ if ( ! class_exists( '\WP2FA\Admin\Docs_And_Support' ) ) {
 		 * Gather basic settings and system information.
 		 *
 		 * @return string
+		 *
+		 * @since 4.3.0
 		 */
 		public static function get_sysinfo() {
 			return Help_Contact_Us::get_sysinfo();

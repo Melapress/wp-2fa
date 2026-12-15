@@ -20,6 +20,8 @@ if ( \PHP_VERSION_ID < 80000 && ! \interface_exists( 'Stringable' ) ) {
 		 * Mockup function for PHP versions lower than 8.
 		 *
 		 * @return string
+		 *
+		 * @since 4.3.0
 		 */
 		public function __toString();
 	}

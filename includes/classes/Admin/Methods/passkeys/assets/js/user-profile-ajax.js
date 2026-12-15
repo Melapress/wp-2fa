@@ -1,52 +1,51 @@
 import { browserSupportsWebAuthn, startRegistration } from "./index.js";
 
 /**
- * Create Passkey Registration via AJAX (vanilla fetch).
+ * Register and save a passkey through admin-ajax.
+ *
+ * @param {string} nonce WordPress passkey registration nonce.
+ * @param {boolean} isUsb Whether to register a USB security key.
+ * @since 4.4.0
  */
 async function createRegistration( nonce, isUsb = false ) {
-	let attResp;
-
 	const body = new URLSearchParams();
 	body.append( '_wpnonce', nonce );
 	body.append( 'action', 'wp2fa_profile_register' );
 	body.append( 'is_usb', isUsb ? '1' : '0' );
 
-	try {
-		const res = await fetch( wp2faData.ajaxURL, {
-			method: 'POST',
-			credentials: 'same-origin',
-			body: body,
-		} );
-		const json = await res.json();
-		if ( ! json.success ) {
-			throw new Error( json.data || 'Registration request failed' );
-		}
-		attResp = await startRegistration( json.data );
-	} catch ( error ) {
-		throw error;
+	const request = await fetch( wp2faData.ajaxURL, {
+		method: 'POST',
+		credentials: 'same-origin',
+		body: body,
+	} );
+	const options = await request.json();
+	if ( ! request.ok || options?.success !== true ) {
+		throw new Error( typeof options?.data === 'string' ? options.data : wp.i18n.__( 'Could not start passkey setup.', 'wp-2fa' ) );
 	}
+	const attResp = await startRegistration( options.data );
 
-	const passkeyName = await window.wp2faOpenPasskeyPrompt();
+	await window.wp2faSavePasskey( async ( passkeyName, signal ) => {
+		const responseBody = new URLSearchParams();
+		responseBody.append( '_wpnonce', nonce );
+		responseBody.append( 'action', 'wp2fa_profile_response' );
+		responseBody.append( 'data', JSON.stringify( attResp ) );
+		responseBody.append( 'passkey_name', passkeyName );
 
-	const responseBody = new URLSearchParams();
-	responseBody.append( '_wpnonce', nonce );
-	responseBody.append( 'action', 'wp2fa_profile_response' );
-	responseBody.append( 'data', JSON.stringify( attResp ) );
-	responseBody.append( 'passkey_name', passkeyName );
-
-	try {
 		const res = await fetch( wp2faData.ajaxURL, {
 			method: 'POST',
 			credentials: 'same-origin',
 			body: responseBody,
+			signal,
 		} );
 		const json = await res.json();
-		if ( json.success === true ) {
-			window.location.reload();
+		if ( res.ok && json?.success === true && json.data === 'verified' ) {
+			return null;
 		}
-	} catch ( error ) {
-		throw error;
-	}
+		if ( res.status >= 400 && res.status < 500 && json?.success === false ) {
+			return typeof json.data === 'string' ? json.data : '';
+		}
+		throw new Error();
+	} );
 }
 
 /**
@@ -129,7 +128,7 @@ async function revokePasskey( event ) {
 async function enableDisablePasskey( event ) {
 	event.preventDefault();
 
-	const enableButton = event.target;
+	const enableButton = event.currentTarget;
 	const fingerprint = enableButton.dataset.id;
 	const nonce = enableButton.dataset.nonce;
 	const user_id = enableButton.dataset.userid;
@@ -139,20 +138,21 @@ async function enableDisablePasskey( event ) {
 	body.append( 'user_id', user_id );
 	body.append( 'fingerprint', fingerprint );
 	body.append( 'action', 'wp2fa_profile_enable_key' );
+	body.append( 'enabled', enableButton.dataset.enabled );
 
-	try {
+	await window.wp2faUpdatePasskey( enableButton, async () => {
 		const res = await fetch( wp2faData.ajaxURL, {
 			method: 'POST',
 			credentials: 'same-origin',
 			body: body,
 		} );
 		const json = await res.json();
-		if ( json.success === true ) {
-			window.location.reload();
+		if ( ! res.ok || json?.success !== true ) {
+			const error = new Error( typeof json?.data === 'string' ? json.data : '' );
+			error.status = res.status;
+			throw error;
 		}
-	} catch ( error ) {
-		throw error;
-	}
+	} );
 }
 
 /**

@@ -38,6 +38,8 @@ if ( ! class_exists( '\WP2FA\Passkeys\Passkeys_Rate_Limiter' ) ) {
 		 * Matches the limit historically applied on the admin-ajax path.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		const DEFAULT_MAX = 30;
 
@@ -45,6 +47,8 @@ if ( ! class_exists( '\WP2FA\Passkeys\Passkeys_Rate_Limiter' ) ) {
 		 * Default rate-limit window, in seconds.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		const DEFAULT_WINDOW = 300;
 
@@ -58,6 +62,8 @@ if ( ! class_exists( '\WP2FA\Passkeys\Passkeys_Rate_Limiter' ) ) {
 		 * `wp_2fa_passkeys_rl_account_max` filter. The IP bucket is always active.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		const DEFAULT_ACCOUNT_MAX = 0;
 
@@ -66,6 +72,8 @@ if ( ! class_exists( '\WP2FA\Passkeys\Passkeys_Rate_Limiter' ) ) {
 		 * WebAuthn assertions are a few KB at most; 64 KB is generous headroom.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		const MAX_BODY_BYTES = 65536;
 
@@ -73,6 +81,8 @@ if ( ! class_exists( '\WP2FA\Passkeys\Passkeys_Rate_Limiter' ) ) {
 		 * Maximum accepted length of the supplied username / email identifier.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		const MAX_USER_LEN = 254;
 

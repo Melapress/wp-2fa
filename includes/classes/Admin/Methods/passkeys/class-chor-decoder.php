@@ -26,6 +26,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Cbor_Decoder' ) ) {
 
 	/**
 	 * Modified version of https://github.com/madwizard-thomas/Web_Authn-server/blob/master/src/Format/Cbor_Decoder.php
+	 *
+	 * @since 4.3.0
 	 */
 	class Cbor_Decoder {
 
@@ -91,6 +93,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Cbor_Decoder' ) ) {
 		 * @param int         $offset - Default comment.
 		 *
 		 * @return mixed
+		 *
+		 * @since 4.3.0
 		 */
 		protected static function _parse_item( Byte_Buffer $buf, &$offset ) {
 			$first = $buf->getByteVal( $offset++ );
@@ -161,6 +165,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Cbor_Decoder' ) ) {
 		 * @return mixed
 		 *
 		 * @throws Web_Authn_Exception - Default comment.
+		 *
+		 * @since 4.3.0
 		 */
 		protected static function _parse_simple( $val ) {
 			if ( 20 === $val ) {

@@ -28,6 +28,8 @@ use WP2FA\Licensing\Licensing_Factory;
 if ( ! class_exists( '\WP2FA\Admin\Premium_Features' ) ) {
 	/**
 	 * Handles contact the features page and content.
+	 *
+	 * @since 4.3.0
 	 */
 	class Premium_Features {
 		public const TOP_MENU_SLUG = 'wp-2fa-premium-features';

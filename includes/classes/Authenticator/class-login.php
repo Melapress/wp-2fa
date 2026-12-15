@@ -39,6 +39,8 @@ use WP2FA\Utils\Settings_Utils;
 if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 	/**
 	 * Class for handling logins.
+	 *
+	 * @since 4.3.0
 	 */
 	class Login {
 
@@ -46,6 +48,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		 * Keys used for backup codes
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_META_NONCE_KEY = 'wp_2fa_nonce';
 
@@ -54,6 +58,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		 *
 		 * Its own scope: it dismisses the reminder and nothing else, and cannot
 		 * stand in for the nonce of a 2FA challenge.
+		 *
+		 * @since 4.3.0
 		 */
 		public const GRACE_NAG_NONCE_ACTION = 'grace_nag';
 		public const INPUT_NAME_RESEND_CODE = 'wp-2fa-email-code-resend';
@@ -68,10 +74,20 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		private static $resend_withheld = false;
 
 		/**
+		 * The exact nonce records this request owns while a provider processes a challenge.
+		 *
+		 * @var array<int,array<string,array<string,mixed>>>
+		 * @since 4.4.0
+		 */
+		private static $login_nonce_claims = array();
+
+		/**
 		 * Keep track of all the password-based authentication sessions that
 		 * need to invalidated before the second factor authentication.
 		 *
 		 * @var array
+		 *
+		 * @since 4.3.0
 		 */
 		private static $password_auth_tokens = array();
 
@@ -82,6 +98,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		 * @param string $cookie Cookie string.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function collect_auth_cookie_tokens( $cookie ) {
 			$parsed = wp_parse_auth_cookie( $cookie );
@@ -90,6 +108,39 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 				self::$password_auth_tokens[] = $parsed['token'];
 			}
 		}
+
+		/**
+		 * Accounts created in this PHP request, keyed by user ID.
+		 *
+		 * @var array<int, true>
+		 *
+		 * @since 4.4.0
+		 */
+		private static $registered_this_request = array();
+
+		/**
+		 * The account Paid Memberships Pro is about to sign in mid-checkout, or 0.
+		 *
+		 * @var int
+		 *
+		 * @since 4.4.0
+		 */
+		private static $checkout_sign_on_user_id = 0;
+
+		/**
+		 * The new account signed in during this PMPro checkout request.
+		 *
+		 * @var int
+		 * @since 4.4.0
+		 */
+		private static $checkout_member_id = 0;
+
+		/**
+		 * The short-lived confirmation grant, scoped to a site and order.
+		 *
+		 * @since 4.4.0
+		 */
+		private const PMPRO_CONFIRMATION_META = WP_2FA_PREFIX . 'pmpro_confirmation';
 
 		/**
 		 * Leave the memberpress alone
@@ -103,6 +154,135 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 
 			return true;
 		}
+
+		/**
+		 * Remembers an account created in this request.
+		 *
+		 * @param int $user_id The new account.
+		 *
+		 * @return void
+		 *
+		 * @since 4.4.0
+		 */
+		public static function remember_registered_user( $user_id ): void {
+			self::$registered_this_request[ (int) $user_id ] = true;
+		}
+
+		/**
+		 * Paid Memberships Pro is about to sign in the account it created at checkout.
+		 *
+		 * PMPro creates the account, signs it in with wp_signon(), and only then
+		 * creates the order and the membership, in the same request. The 2FA setup
+		 * redirect or the grace period page used to end the request inside that
+		 * sign-in: the customer had an account but no order, no membership and no
+		 * subscription (#38543).
+		 *
+		 * Only an account created in this very request is let through this way.
+		 * The action cannot be used to sign an existing account in without its
+		 * second factor: such an account was not created here.
+		 *
+		 * @param int $user_id The account PMPro created.
+		 *
+		 * @return void
+		 *
+		 * @since 4.4.0
+		 */
+		public static function pmpro_checkout_sign_on( $user_id ): void {
+			$user_id = (int) $user_id;
+
+			self::$checkout_sign_on_user_id = isset( self::$registered_this_request[ $user_id ] ) ? $user_id : 0;
+		}
+
+		/**
+		 * Whether this sign-in is the checkout sign-in of a brand-new account.
+		 *
+		 * Used once: a later sign-in in the same request is handled as usual.
+		 *
+		 * When it is, wp_login() still records everything a first login records
+		 * - the 2FA status, the login date, instant enforcement - but shows no
+		 * screen and redirects nowhere, so the checkout can finish. The account
+		 * has no method to challenge yet. After a successful checkout, the member
+		 * can view the order confirmation before immediate setup is enforced.
+		 *
+		 * @param \WP_User $user The account signing in.
+		 *
+		 * @return bool
+		 *
+		 * @since 4.4.0
+		 */
+		private static function is_checkout_sign_on( \WP_User $user ): bool {
+			$checkout_user_id               = self::$checkout_sign_on_user_id;
+			self::$checkout_sign_on_user_id = 0;
+
+			if ( 0 === $checkout_user_id || (int) $user->ID !== $checkout_user_id || User_Helper::is_user_using_two_factor( $user->ID ) ) {
+				return false;
+			}
+
+			self::$checkout_member_id = $checkout_user_id;
+			return true;
+		}
+
+		/**
+		 * Remember the new member's order so its confirmation can be shown.
+		 *
+		 * Hosted payments can complete in a separate request. Bind confirmation
+		 * to the order PMPro saved during signup and check its state on return.
+		 *
+		 * @param \MemberOrder $order The saved PMPro order.
+		 * @return void
+		 * @since 4.4.0
+		 */
+		public static function remember_pmpro_checkout_order( $order ): void {
+			if ( ! self::$checkout_member_id || ! $order instanceof \MemberOrder || empty( $order->id ) || (int) $order->user_id !== self::$checkout_member_id || ! User_Helper::get_user_enforced_instantly( self::$checkout_member_id ) ) {
+				return;
+			}
+
+			\update_user_meta(
+				self::$checkout_member_id,
+				self::PMPRO_CONFIRMATION_META,
+				array(
+					'site'    => \get_current_blog_id(),
+					'order'   => (int) $order->id,
+					'expires' => time() + HOUR_IN_SECONDS,
+				)
+			);
+		}
+
+		/**
+		 * Let PMPro finish checkout and show the confirmation of this order.
+		 *
+		 * @param \WP_User $user The account subject to immediate setup.
+		 * @return bool
+		 * @since 4.4.0
+		 */
+		public static function defer_pmpro_setup( \WP_User $user ): bool {
+			if ( self::$checkout_member_id === (int) $user->ID && \function_exists( 'pmpro_is_checkout' ) && \pmpro_is_checkout() ) {
+				return true;
+			}
+
+			$invoice = $GLOBALS['pmpro_invoice'] ?? null;
+			if ( 'GET' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) || ! $invoice instanceof \MemberOrder || (int) $invoice->user_id !== (int) $user->ID || ! in_array( $invoice->status, array( 'success', 'pending', 'token' ), true ) ) {
+				return false;
+			}
+
+			$page_id = (int) \get_option( 'pmpro_confirmation_page_id' );
+			if ( ! $page_id || ! \is_page( $page_id ) ) {
+				return false;
+			}
+
+			$grant = \get_user_meta( $user->ID, self::PMPRO_CONFIRMATION_META, true );
+			if ( ! is_array( $grant ) || \get_current_blog_id() !== ( $grant['site'] ?? null ) || (int) $invoice->id !== ( $grant['order'] ?? null ) ) {
+				return false;
+			}
+
+			if ( time() >= ( $grant['expires'] ?? 0 ) ) {
+				\delete_user_meta( $user->ID, self::PMPRO_CONFIRMATION_META, $grant );
+				return false;
+			}
+
+			// PMPro reloads the confirmation page when a pending payment succeeds.
+			return 'success' !== $invoice->status || \delete_user_meta( $user->ID, self::PMPRO_CONFIRMATION_META, $grant );
+		}
 		/**
 		 * Handle the browser-based login.
 		 *
@@ -110,6 +290,7 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		 * wp_authenticate_user.
 		 *
 		 * @since 0.1-dev
+		 * @since 4.4.0 Consumes one-time bypasses from the Abilities API before allowing a sign-in without a second factor.
 		 *
 		 * @param string   $user_login Username.
 		 * @param \WP_User $user \WP_User object of the logged-in user.
@@ -199,6 +380,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 					}
 				}
 			}
+
+			$checkout_sign_on = self::is_checkout_sign_on( $user );
 
 
 			$user_status = User_Helper::get_2fa_status( $user );
@@ -369,6 +552,9 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 			// redirect to 2FA setup page if the 2FA configuration is enforced to happen instantly.
 			$is_user_instantly_enforced = User_Helper::get_user_enforced_instantly( $user );
 			if ( true === (bool) $is_user_instantly_enforced ) {
+				if ( $checkout_sign_on ) {
+					return;
+				}
 				self::redirect_to_setup( $user );
 			}
 
@@ -384,7 +570,7 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 					$is_nag_needed    = $enforced_check;
 
 
-					if ( ! $is_nag_dismissed && $is_nag_needed ) {
+					if ( ! $is_nag_dismissed && $is_nag_needed && ! $checkout_sign_on ) {
 
 						$login_nonce = self::create_login_nonce( $user->ID, self::GRACE_NAG_NONCE_ACTION );
 						if ( ! $login_nonce ) {
@@ -395,7 +581,7 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 							$redirect_to = \esc_url_raw( \wp_unslash( $_REQUEST['_wp_http_referer'] ) );
 						}
 
-						if ( isset( $_REQUEST['redirect_to'] ) && ! empty( $_REQUEST['redirect_to'] ) ) {
+						if ( ! empty( $_REQUEST['redirect_to'] ) && is_string( $_REQUEST['redirect_to'] ) ) {
 							$redirect_to = \esc_url_raw( \wp_unslash( $_REQUEST['redirect_to'] ) );
 						}
 
@@ -430,6 +616,9 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 				 * if it has none, and they are sent to set 2FA up.
 				 */
 				User_Helper::set_user_enforced_instantly( true, $user );
+				if ( $checkout_sign_on ) {
+					return;
+				}
 				self::redirect_to_setup( $user );
 			}
 
@@ -506,6 +695,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 			 * @param \WP_User $user
 			 *
 			 * @return bool
+			 *
+			 * @since 4.3.0
 			 */
 			$should_form_be_skipped = apply_filters( WP_2FA_PREFIX . 'skip_2fa_login_form', false, $user );
 			if ( $should_form_be_skipped ) {
@@ -524,9 +715,7 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 
 			login_header();
 
-			if ( ! empty( $error_msg ) ) {
-				echo '<div id="login_error"><strong class="wp-2fa-error-msg">' . \apply_filters( 'login_errors', \esc_html( $error_msg ) ) . '</strong><br /></div>';
-			}
+			self::render_login_error( $error_msg );
 			?>
 			<form name="grace_2fa_form" id="lgraceform" action="<?php echo \esc_url( self::login_url( array( 'action' => 'grace_2fa' ), 'login_post' ) ); ?>" method="post" autocomplete="off">
 				<input type="hidden" name="wp-auth-id"    id="wp-auth-id"    value="<?php echo \esc_attr( $user->ID ); ?>" />
@@ -634,6 +823,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 			 * @param \WP_User $user
 			 *
 			 * @return bool
+			 *
+			 * @since 4.3.0
 			 */
 			$should_form_be_skipped = apply_filters( WP_2FA_PREFIX . 'skip_2fa_login_form', false, $user );
 			if ( $should_form_be_skipped ) {
@@ -784,6 +975,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		 * @param \WP_User $user User object.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function destroy_current_session_for_user( $user ) {
 			$session_manager = \WP_Session_Tokens::get_instance( $user->ID );
@@ -794,17 +987,27 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		}
 
 		/**
-		 * Prevent login through XML-RPC and REST API for users with at least one
-		 * 2FA method enabled.
+		 * Prevent login through XML-RPC and REST API with the account password
+		 * for users with 2FA enabled or required immediately.
 		 *
-		 * @param  \WP_User|\WP_Error $user Valid \WP_User only if the previous filters
-		 *                                have verified and confirmed the
-		 *                                authentication credentials.
+		 * Application_Passwords applies its own policy when WordPress validates
+		 * that credential.
 		 *
-		 * @return \WP_User|\WP_Error
+		 * @param \WP_User|\WP_Error|null $user     Result from the previous authentication filters.
+		 * @param string                  $username Username or email address supplied to authenticate.
+		 * @param string                  $password Credential supplied to authenticate.
+		 *
+		 * @return \WP_User|\WP_Error|null
+		 *
+		 * @since 4.3.0
+		 * @since 4.4.0 Accepts the login and password arguments to identify the verified credential.
 		 */
-		public static function filter_authenticate( $user ) {
+		public static function filter_authenticate( $user, $username = '', $password = '' ) {
 			if ( $user instanceof \WP_User && self::is_api_request() ) {
+				if ( \is_string( $password ) && Application_Passwords::signed_in_with_application_password( $user, $password ) ) {
+					return $user;
+				}
+
 				return self::check_api_login( $user );
 			}
 
@@ -812,39 +1015,45 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		}
 
 		/**
-		 * Enforce the same policy when core authenticates Basic Auth directly.
+		 * Enforce the application password policy when core authenticates one.
+		 *
+		 * Kept for code that calls it; Application_Passwords::check_application_password()
+		 * is the hooked check.
 		 *
 		 * @param \WP_Error $errors Authentication errors, modified by reference.
 		 * @param \WP_User  $user   Account whose application password was verified.
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function check_application_password_errors( $errors, $user ) {
-			if ( $errors->has_errors() ) {
-				return;
-			}
-
-			$result = self::check_api_login( $user );
-			if ( \is_wp_error( $result ) ) {
-				$errors->merge_from( $result );
-			}
+			Application_Passwords::check_application_password( $errors, $user );
 		}
 
 		/**
-		 * Apply account locks and the enrolled user's API-login preference.
+		 * Refuse account-password API logins when 2FA is enabled or must be set up now.
 		 *
 		 * @param \WP_User $user Verified account.
 		 * @return \WP_User|\WP_Error
+		 *
+		 * @since 4.3.0
+		 * @since 4.4.0 Refresh policy for the account authenticated by the API.
 		 */
 		private static function check_api_login( $user ) {
+			User_Helper::refresh_request_user_policy( $user );
 			$checked = self::run_authentication_check( $user, '' );
 			if ( \is_wp_error( $checked ) ) {
 				return $checked;
 			}
 
-			if ( User_Helper::is_user_using_two_factor( $user->ID ) && ! self::is_user_api_login_enabled( $user->ID ) ) {
+			if ( User_Helper::requires_immediate_setup( $user ) ) {
+				return User_Helper::get_setup_required_error();
+			}
+
+			if ( User_Helper::is_user_using_two_factor( $user->ID ) ) {
 				return new \WP_Error(
 					'invalid_application_credentials',
-					\esc_html__( 'Error: API login for user disabled.', 'wp-2fa' )
+					\esc_html__( 'Error: this account has 2FA set up, so it cannot sign in to the API with its password. Use an application password instead.', 'wp-2fa' )
 				);
 			}
 
@@ -859,6 +1068,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		 * @param string             $password Password.
 		 *
 		 * @return \WP_User|\WP_Error
+		 *
+		 * @since 4.3.0
 		 */
 		public static function run_authentication_check( $user, $password ) {
 			// we don't need to do anything if we already received an error.
@@ -888,20 +1099,11 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		}
 
 		/**
-		 * If the current user can login via API requests such as XML-RPC and REST.
-		 *
-		 * @param  integer $user_id User ID.
-		 *
-		 * @return boolean
-		 */
-		public static function is_user_api_login_enabled( $user_id ) {
-			return (bool) apply_filters( 'two_factor_user_api_login_enable', false, $user_id );
-		}
-
-		/**
 		 * Is the current request an XML-RPC or REST request.
 		 *
 		 * @return boolean
+		 *
+		 * @since 4.3.0
 		 */
 		public static function is_api_request() {
 			if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
@@ -1013,76 +1215,138 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 				return;
 			}
 
-			// The backup link is only ever rendered on a front end page view, so
-			// keep this off every other kind of request entirely.
 			if ( \is_admin() || \wp_doing_ajax() || \wp_doing_cron() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) || ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) ) {
 				return;
 			}
 
-			$action = isset( $_GET['action'] ) ? \sanitize_key( \wp_unslash( $_GET['action'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-
-			if ( 'backup_2fa' !== $action ) {
-				return;
+			if ( 'backup_2fa' === ( $_GET['action'] ?? '' ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The handler verifies the pending challenge.
+				self::backup_2fa();
 			}
-
-			self::backup_2fa();
 		}
 
 		/**
-		 * Display the Backup code 2fa screen.
+		 * Render the selected method within the current login challenge.
+		 *
+		 * @return void
 		 *
 		 * @since 0.1-dev
+		 * @since 4.4.0 Reads the challenge from POST and serializes method switches with verification.
 		 */
 		public static function backup_2fa() {
-			if ( ! isset( $_GET['wp-auth-id'], $_GET['wp-auth-nonce'], $_GET['provider'] ) ) { //phpcs:ignore
-				return;
+			// phpcs:disable WordPress.Security.NonceVerification.Missing -- The pending challenge is checked below.
+			$fields = array();
+			foreach ( array( 'wp-auth-id', 'wp-auth-nonce', 'provider', 'redirect_to' ) as $key ) {
+				$fields[ $key ] = isset( $_POST[ $key ] ) && is_string( $_POST[ $key ] ) ? \wp_unslash( $_POST[ $key ] ) : '';
+			}
+			// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+			\nocache_headers();
+			$nonce = $fields['wp-auth-nonce'];
+			$user  = \get_userdata( (int) $fields['wp-auth-id'] );
+			if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) || ! $user || ! self::claim_login_nonce( $user->ID, $nonce ) ) {
+				\wp_die(
+					\esc_html__( 'This sign-in challenge has expired. Please log in again.', 'wp-2fa' ),
+					'',
+					array(
+						'response'  => 403,
+						'link_url'  => self::safe_redirect_target( self::login_url(), $nonce ),
+						'link_text' => \esc_html__( 'Back to the login page', 'wp-2fa' ),
+					)
+				);
 			}
 
-			// Filter $_GET array for security.
-			$get_array = filter_input_array( INPUT_GET );
-			$auth_id   = (int) $get_array['wp-auth-id'];
-			$user      = \get_userdata( $auth_id );
-			if ( ! $user ) {
-				return;
+			self::refuse_if_second_factor_locked( $user );
+
+			$provider = $fields['provider'];
+			$role     = User_Helper::get_user_role( $user );
+			if ( ! self::is_allowed_login_provider( $user, $provider )
+				|| ! in_array( $provider, Settings::get_providers(), true )
+				|| ! Settings::is_provider_enabled_for_role( $role, $provider )
+				|| ( Backup_Codes::METHOD_NAME === $provider && ( ! Backup_Codes::are_backup_codes_enabled_for_role( $role ) || Backup_Codes::codes_remaining_for_user( $user ) < 1 ) ) ) {
+				\wp_die( \esc_html__( 'Invalid provider.', 'wp-2fa' ), '', array( 'response' => 403 ) );
 			}
 
-			$nonce = \sanitize_text_field( $get_array['wp-auth-nonce'] );
-			if ( true !== self::verify_login_nonce( $user->ID, $nonce ) ) {
-				wp_safe_redirect( get_bloginfo( 'url' ) );
-				exit;
+			// The SMS providers still share their legacy code record.
+			if ( in_array( $provider, array( 'twilio', 'clickatell' ), true ) && $provider !== User_Helper::get_enabled_method_for_user( $user ) ) {
+				\delete_transient( 'wp_2fa_code_login_' . $user->ID );
 			}
 
-			if ( ! isset( $get_array['provider'] ) ) {
-				\wp_die( \esc_html__( 'Cheatin&#8217; uh?', 'wp-2fa' ), 403 );
-			} else {
-				$provider = \sanitize_textarea_field( \wp_unslash( $_GET['provider'] ) ); //phpcs:ignore
-			}
-
-			\delete_transient( 'wp_2fa_code_login_' . $user->ID );
-
-			self::login_html( $user, $nonce, \esc_url_raw( \wp_unslash( $get_array['redirect_to'] ) ), '', $provider );
-
+			self::login_html( $user, $nonce, $fields['redirect_to'], '', $provider );
 			exit;
+		}
+
+		/**
+		 * Render a method switch using the current challenge and the login form's routing.
+		 *
+		 * @param \WP_User $user        Account being authenticated.
+		 * @param string   $provider    Method to display.
+		 * @param string   $login_nonce Pending login challenge nonce.
+		 * @param string   $redirect_to Destination after successful authentication.
+		 * @param bool     $rememberme  Whether to request a persistent login session.
+		 * @param string   $label       Visible button text.
+		 *
+		 * @return void
+		 *
+		 * @since 4.4.0
+		 */
+		public static function render_method_switch( \WP_User $user, string $provider, string $login_nonce, string $redirect_to, bool $rememberme, string $label ): void {
+			$action = self::safe_redirect_target( self::login_url( array( 'action' => 'backup_2fa' ), 'login_post' ), $login_nonce );
+			if ( \admin_url() === $action ) {
+				return;
+			}
+			?>
+			<form class="wp-2fa-method-switch" action="<?php echo \esc_url( $action ); ?>" method="post">
+				<input type="hidden" name="provider" value="<?php echo \esc_attr( $provider ); ?>" />
+				<input type="hidden" name="wp-auth-id" value="<?php echo \esc_attr( $user->ID ); ?>" />
+				<input type="hidden" name="wp-auth-nonce" value="<?php echo \esc_attr( $login_nonce ); ?>" />
+				<?php if ( ! empty( $_REQUEST['interim-login'] ) && filter_var( $_REQUEST['interim-login'], FILTER_VALIDATE_BOOLEAN ) ) : // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Display state only. ?>
+					<input type="hidden" name="interim-login" value="1" />
+				<?php else : ?>
+					<input type="hidden" name="redirect_to" value="<?php echo \esc_attr( self::safe_redirect_target( $redirect_to, $login_nonce ) ); ?>" />
+				<?php endif; ?>
+				<input type="hidden" name="rememberme" value="<?php echo \esc_attr( (int) $rememberme ); ?>" />
+				<div class="backup-methods-wrap">
+					<p class="backup-methods">
+						<button type="submit" class="button-link wp-2fa-switch-method"><?php echo \esc_html( $label ); ?></button>
+					</p>
+				</div>
+			</form>
+			<?php
+		}
+
+		/**
+		 * Display a verification error using the WordPress login notice styles.
+		 *
+		 * @param string $error_msg Login error message.
+		 * @return void
+		 */
+		private static function render_login_error( $error_msg ): void {
+			if ( ! empty( $error_msg ) ) {
+				$message = \apply_filters( 'login_errors', \esc_html( $error_msg ) );
+				echo '<div class="notice notice-error" id="login_error"><p><strong class="wp-2fa-error-msg">' . \wp_kses_post( $message ) . '</strong></p></div>';
+			}
 		}
 
 		/**
 		 * Generates the html form for the second step of the authentication process.
 		 *
 		 * @since 0.1-dev
+		 * @since 4.4.0 Renders POST controls for switching methods and returning to the configured method.
 		 *
 		 * @param \WP_User      $user \WP_User object of the logged-in user.
 		 * @param string        $login_nonce A string nonce stored in usermeta.
 		 * @param string        $redirect_to The URL to which the user would like to be redirected.
 		 * @param string        $error_msg Optional. Login error message.
 		 * @param string|object $provider An override to the provider.
+		 * @param bool          $send_email_code Whether this render should send an email code.
 		 */
-		public static function login_html( $user, $login_nonce, $redirect_to, $error_msg = '', $provider = null ) {
-			$redirect_to = self::safe_redirect_target( $redirect_to );
+		public static function login_html( $user, $login_nonce, $redirect_to, $error_msg = '', $provider = null, bool $send_email_code = true ) {
+			$redirect_to = self::safe_redirect_target( $redirect_to, $login_nonce );
 
 			/*
 			 * Rendering a challenge is not harmless: the email page sends a code as
 			 * it renders. So a provider named in the request (backup_2fa takes it
-			 * from the query string) is only honoured when it is one of the user's
+			 * from the POST body) is only honoured when it is one of the user's
 			 * own methods; anything else falls back to the method they set up.
 			 * The documented object form can only come from PHP, never from a
 			 * request, so it is left as it was.
@@ -1117,11 +1381,9 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 
 			\login_header();
 
-			if ( ! empty( $error_msg ) ) {
-				echo '<div id="login_error"><strong class="wp-2fa-error-msg">' . apply_filters( 'login_errors', \esc_html( $error_msg ) ) . '</strong><br /></div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-			}
+			self::render_login_error( $error_msg );
 			?>
-			<form name="validate_2fa_form" id="loginform" action="<?php echo \esc_url( self::login_url( array( 'action' => 'validate_2fa' ), 'login_post' ) ); ?>" method="post" autocomplete="off">
+			<form name="validate_2fa_form" id="loginform" action="<?php echo \esc_url( self::login_url( array( 'action' => 'validate_2fa' ), 'login_post' ) ); ?>" method="post"<?php echo TOTP::METHOD_NAME !== $provider ? ' autocomplete="off"' : ''; ?>>
 				<input type="hidden" name="provider"      id="provider"      value="<?php echo \esc_attr( $provider ); ?>" />
 				<input type="hidden" name="wp-auth-id"    id="wp-auth-id"    value="<?php echo \esc_attr( $user->ID ); ?>" />
 				<input type="hidden" name="wp-auth-nonce" id="wp-auth-nonce" value="<?php echo \esc_attr( $login_nonce ); ?>" />
@@ -1137,7 +1399,7 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 				if ( TOTP::METHOD_NAME === $provider ) {
 					TOTP_Wizard_Steps::totp_authentication_page( $user );
 				} elseif ( Email::METHOD_NAME === $provider ) {
-					self::email_authentication_page( $user );
+					self::email_authentication_page( $user, false, $send_email_code, self::email_code_transaction( $user->ID, $login_nonce ) );
 				} elseif ( Backup_Codes::METHOD_NAME === $provider ) {
 					self::backup_codes_authentication_page( $user );
 				} else {
@@ -1148,10 +1410,11 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 					 * @param \WP_User $user - User for which the login form is shown.
 					 * @param string $provider - The name of the provider.
 					 * @param string $login_nonce - The verified login transaction nonce.
+					 * @param bool   $send_email_code Whether this render should send an email code.
 					 *
 					 * @since 2.0.0
 					 */
-					\do_action( WP_2FA_PREFIX . 'login_form', $user, $provider, $login_nonce );
+					\do_action( WP_2FA_PREFIX . 'login_form', $user, $provider, $login_nonce, $send_email_code );
 				}
 
 				/**
@@ -1226,25 +1489,12 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 
 			<?php
 			if ( Backup_Codes::METHOD_NAME !== $provider && Backup_Codes::are_backup_codes_enabled_for_role( User_Helper::get_user_role( $user ) ) && isset( $codes_remaining ) && $codes_remaining > 0 ) {
-				$login_url = self::login_url(
-					array(
-						'action'        => 'backup_2fa',
-						'provider'      => Backup_Codes::METHOD_NAME,
-						'wp-auth-id'    => $user->ID,
-						'wp-auth-nonce' => $login_nonce,
-						'redirect_to'   => $redirect_to,
-						'rememberme'    => $rememberme,
-					)
-				);
-				?>
-				<div class="backup-methods-wrap">
-					<p class="backup-methods">
-						<a href="<?php echo \esc_url( $login_url ); ?>">
-							<?php echo \esc_html( \wp_strip_all_tags( WP2FA::get_wp2fa_white_label_setting( 'backup-codes-login-text', true ) ) ); ?>
-						</a>
-					</p>
-				</div>
-				<?php
+				self::render_method_switch( $user, Backup_Codes::METHOD_NAME, $login_nonce, $redirect_to, (bool) $rememberme, \wp_strip_all_tags( WP2FA::get_wp2fa_white_label_setting( 'backup-codes-login-text', true ) ) );
+			}
+
+			$primary_provider = User_Helper::get_enabled_method_for_user( $user );
+			if ( is_string( $provider ) && is_string( $primary_provider ) && '' !== $primary_provider && $primary_provider !== $provider ) {
+				self::render_method_switch( $user, $primary_provider, $login_nonce, $redirect_to, (bool) $rememberme, __( 'Use your usual method', 'wp-2fa' ) );
 			}
 
 			/**
@@ -1282,7 +1532,20 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 			margin-top: 16px;
 			padding: 0 24px;
 		}
-		.backup-methods-wrap a {
+		#login form.wp-2fa-method-switch {
+			background: transparent;
+			border: 0;
+			box-shadow: none;
+			margin: 0;
+			overflow: visible;
+			padding: 0;
+		}
+		.backup-methods-wrap button.wp-2fa-switch-method {
+			color: #50575e;
+			text-decoration: none;
+		}
+		/* Keep the link defaults below the specificity of existing custom CSS. */
+		.backup-methods-wrap :where(a) {
 			color: #50575e;
 			text-decoration: none;
 		}
@@ -1321,19 +1584,25 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		 * someone else's site. The server-side redirects were never affected;
 		 * they all go through wp_safe_redirect().
 		 *
-		 * @param mixed $redirect_to The requested target.
+		 * @param mixed  $redirect_to The requested target.
+		 * @param string $login_nonce Optional challenge nonce to reject in the URL.
 		 *
 		 * @return string The target if its host is allowed, admin_url() otherwise,
 		 *                and an empty string left empty for callers that treat it
 		 *                as "choose for me".
 		 *
 		 * @since 4.2.0
+		 * @since 4.4.0 Added the $login_nonce parameter to keep the challenge nonce out of URLs.
 		 */
-		public static function safe_redirect_target( $redirect_to ): string {
+		public static function safe_redirect_target( $redirect_to, string $login_nonce = '' ): string {
 			$redirect_to = \is_string( $redirect_to ) ? $redirect_to : '';
 
 			if ( '' === $redirect_to ) {
 				return '';
+			}
+
+			if ( '' !== $login_nonce && false !== strpos( rawurldecode( rawurldecode( $redirect_to ) ), $login_nonce ) ) {
+				return \admin_url();
 			}
 
 			// With an empty fallback, an empty answer can only mean "not allowed".
@@ -1451,12 +1720,16 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		 * @param  string $scheme URL scheme context.
 		 *
 		 * @return string
+		 *
+		 * @since 4.3.0
+		 * @since 4.4.0 Removes challenge nonce parameters from the generated URL.
 		 */
 		public static function login_url( $params = array(), $scheme = 'login' ) {
 			if ( ! is_array( $params ) ) {
 				$params = array();
 			}
 
+			unset( $params['wp-auth-nonce'], $params['login_nonce'] );
 			$params = urlencode_deep( $params );
 
 			$base = self::login_url_base( $scheme );
@@ -1465,7 +1738,7 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 			 * Filters the URL the second authentication step posts back to.
 			 *
 			 * Every control on the 2FA challenge - the code form, the "Resend
-			 * code" button, the backup code and backup email links - is built on
+			 * code" button, and the backup method switch forms - is built on
 			 * top of this. Sites that restrict wp-login.php by IP, or that move
 			 * it, can point the whole second step somewhere reachable instead of
 			 * having those controls fail.
@@ -1482,7 +1755,7 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 				$base = \site_url( 'wp-login.php', $scheme );
 			}
 
-			return add_query_arg( $params, $base );
+			return add_query_arg( $params, remove_query_arg( array( 'wp-auth-nonce', 'login_nonce' ), $base ) );
 		}
 
 		/**
@@ -1562,7 +1835,7 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 			if ( '' !== $query ) {
 				\wp_parse_str( $query, $args );
 
-				foreach ( array( 'action', 'provider', 'wp-auth-id', 'wp-auth-nonce', 'redirect_to', 'rememberme', 'interim-login' ) as $own ) {
+				foreach ( array( 'action', 'provider', 'wp-auth-id', 'wp-auth-nonce', 'login_nonce', 'redirect_to', 'rememberme', 'interim-login' ) as $own ) {
 					unset( $args[ $own ] );
 				}
 			}
@@ -1590,25 +1863,29 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		 * Create the login nonce.
 		 *
 		 * @since 0.1-dev
+		 * @since 4.4.0 Preserve the email transaction and first-factor password hash when issuing a retry.
 		 *
-		 * @param int    $user_id User ID.
-		 * @param string $action  The action this nonce is scoped to (default: 'login_2fa').
-		 * @param int|null $ttl Lifetime in seconds; defaults to fifteen minutes.
+		 * @param int         $user_id                    User ID.
+		 * @param string      $action                     The action this nonce is scoped to (default: 'login_2fa').
+		 * @param int|null    $ttl                        Lifetime in seconds; defaults to fifteen minutes.
+		 * @param string      $email_transaction          Existing email challenge on retries.
+		 * @param string|null $first_factor_password_hash WordPress password hash from the verified challenge on a retry.
 		 *
 		 * @return array|bool
 		 */
-		public static function create_login_nonce( $user_id, $action = 'login_2fa', ?int $ttl = null ) {
+		public static function create_login_nonce( $user_id, $action = 'login_2fa', ?int $ttl = null, string $email_transaction = '', ?string $first_factor_password_hash = null ) {
 			$user = \get_userdata( $user_id );
-			if ( ! $user ) {
+			if ( ! $user || ( null !== $first_factor_password_hash && ! hash_equals( $first_factor_password_hash, $user->user_pass ) ) ) {
 				return false;
 			}
-			$login_nonce                   = array();
-			$login_nonce['key']            = bin2hex( random_bytes( 32 ) );
-			$login_nonce['expiration']     = time() + max( 1, $ttl ?? ( 15 * MINUTE_IN_SECONDS ) );
-			$login_nonce['action']         = sanitize_key( $action );
-			$stored_nonce                  = $login_nonce;
-			$stored_nonce['key_hash']      = self::login_nonce_hash( $login_nonce['key'] );
-			$stored_nonce['password_hash'] = self::login_nonce_hash( $user->user_pass );
+			$login_nonce                       = array();
+			$login_nonce['key']                = bin2hex( random_bytes( 32 ) );
+			$login_nonce['expiration']         = time() + max( 1, $ttl ?? ( 15 * MINUTE_IN_SECONDS ) );
+			$login_nonce['action']             = sanitize_key( $action );
+			$stored_nonce                      = $login_nonce;
+			$stored_nonce['key_hash']          = self::login_nonce_hash( $login_nonce['key'] );
+			$stored_nonce['password_hash']     = self::login_nonce_hash( $first_factor_password_hash ?? $user->user_pass );
+			$stored_nonce['email_transaction'] = '' === $email_transaction ? $stored_nonce['key_hash'] : $email_transaction;
 			unset( $stored_nonce['key'] );
 
 			self::prune_login_nonces( (int) $user_id );
@@ -1627,9 +1904,103 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		}
 
 		/**
+		 * Resolve the email transaction that is stable across one sign-in's retries.
+		 *
+		 * @param int    $user_id User ID.
+		 * @param string $nonce   Current login nonce.
+		 * @return string The email transaction identifier.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function email_code_transaction( int $user_id, string $nonce ): string {
+			$hash   = self::login_nonce_hash( $nonce );
+			$record = self::available_login_nonce_record( $user_id, $nonce, $hash );
+			return $record['email_transaction'] ?? $hash;
+		}
+
+		/**
+		 * Resolve a live email challenge for a custom login integration.
+		 *
+		 * @param \WP_User $user  Account receiving the code.
+		 * @param string   $nonce Pending login nonce, or empty to resolve one unambiguous challenge.
+		 * @return string|null The transaction, or null when the challenge could not be determined.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function active_email_code_transaction( \WP_User $user, string $nonce = '' ): ?string {
+			if ( '' !== $nonce ) {
+				return self::verify_login_nonce( $user->ID, $nonce ) ? self::email_code_transaction( $user->ID, $nonce ) : null;
+			}
+
+			$transactions  = array();
+			$password_hash = self::login_nonce_hash( $user->user_pass );
+			foreach ( self::get_login_nonce_records( $user->ID ) as $record ) {
+				if ( time() > (int) ( $record['expiration'] ?? 0 )
+					|| 'login_2fa' !== ( $record['action'] ?? 'login_2fa' )
+					|| ! hash_equals( $password_hash, (string) ( $record['password_hash'] ?? '' ) )
+					|| empty( $record['key_hash'] ) ) {
+					continue;
+				}
+				if ( isset( $record['claim'] ) && ! isset( self::$login_nonce_claims[ $user->ID ][ $record['key_hash'] ] ) ) {
+					return null;
+				}
+				$transactions[ $record['email_transaction'] ?? $record['key_hash'] ] = true;
+			}
+
+			return 1 === count( $transactions ) ? array_key_first( $transactions ) : null;
+		}
+
+		/**
+		 * Replace a login nonce while continuing the verified first-factor challenge.
+		 *
+		 * @param \WP_User $user  Account that verified the first factor.
+		 * @param string   $nonce Current login nonce, or empty to read the submitted form field.
+		 * @return array|false The replacement nonce, or false if already consumed.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function retry_login_nonce( \WP_User $user, string $nonce ) {
+			if ( '' === $nonce && isset( $_POST['wp-auth-nonce'] ) && is_string( $_POST['wp-auth-nonce'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- The challenge must be consumed below.
+				$nonce = \sanitize_text_field( \wp_unslash( $_POST['wp-auth-nonce'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			}
+			$password_hash = $user->user_pass;
+			$transaction   = self::email_code_transaction( $user->ID, $nonce );
+			if ( ! self::consume_login_nonce( $user->ID, $nonce ) ) {
+				return false;
+			}
+			return self::create_login_nonce( $user->ID, 'login_2fa', null, $transaction, $password_hash );
+		}
+
+		/**
+		 * Issue a separate scoped challenge using the original password proof.
+		 *
+		 * The original challenge stays available for switching authentication methods.
+		 *
+		 * @param int      $user_id Account that verified the first factor.
+		 * @param string   $nonce   Original login challenge.
+		 * @param string   $action  Scope of the derived challenge.
+		 * @param int|null $ttl     Lifetime of the derived challenge in seconds.
+		 * @return array|false The derived nonce, or false if the original proof is unavailable.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function derive_login_nonce( int $user_id, string $nonce, string $action, ?int $ttl = null ) {
+			$user = \get_userdata( $user_id );
+			if ( ! $user ) {
+				return false;
+			}
+			$password_hash = $user->user_pass;
+			if ( ! self::verify_login_nonce( $user_id, $nonce ) ) {
+				return false;
+			}
+			return self::create_login_nonce( $user_id, $action, $ttl, '', $password_hash );
+		}
+
+		/**
 		 * Delete the login nonce.
 		 *
 		 * @since 0.1-dev
+		 * @since 4.4.0 Targeted deletion preserves other requests' verification claims.
 		 *
 		 * @param int    $user_id User ID.
 		 * @param string $nonce   Transaction nonce to remove. Empty removes all records.
@@ -1639,14 +2010,15 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		public static function delete_login_nonce( $user_id, $nonce = '' ) {
 			if ( '' === (string) $nonce ) {
 				\delete_user_meta( $user_id, self::USER_META_NONCE_KEY );
+				unset( self::$login_nonce_claims[ $user_id ] );
 				return;
 			}
 
-			foreach ( self::get_login_nonce_records( (int) $user_id ) as $record ) {
-				if ( self::login_nonce_record_matches( $record, (string) $nonce ) ) {
-					delete_user_meta( $user_id, self::USER_META_NONCE_KEY, $record );
-					return;
-				}
+			$hash   = self::login_nonce_hash( (string) $nonce );
+			$record = self::available_login_nonce_record( (int) $user_id, (string) $nonce, $hash );
+			if ( $record ) {
+				self::replace_login_nonce_record( (int) $user_id, $record );
+				unset( self::$login_nonce_claims[ $user_id ][ $hash ] );
 			}
 		}
 
@@ -1654,6 +2026,7 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		 * Verify the login nonce.
 		 *
 		 * @since 0.1-dev
+		 * @since 4.4.0 Records claimed for verification may only be used by their owner.
 		 *
 		 * @param int    $user_id User ID.
 		 * @param string $nonce   Login nonce.
@@ -1661,43 +2034,114 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		 * @return bool
 		 */
 		public static function verify_login_nonce( $user_id, $nonce, $action = 'login_2fa' ) {
-			foreach ( self::get_login_nonce_records( (int) $user_id ) as $login_nonce ) {
-				if ( ! self::login_nonce_record_matches( $login_nonce, (string) $nonce ) ) {
-					continue;
-				}
+			return null !== self::verified_login_nonce_record( (int) $user_id, (string) $nonce, (string) $action );
+		}
 
-				if ( time() > (int) ( $login_nonce['expiration'] ?? 0 ) ) {
-					delete_user_meta( $user_id, self::USER_META_NONCE_KEY, $login_nonce );
-					return false;
-				}
-
-				// Password recovery must also revoke the first factor of pending logins.
-				$user = \get_userdata( $user_id );
-				if ( ! $user || ( isset( $login_nonce['password_hash'] ) && ! hash_equals( (string) $login_nonce['password_hash'], self::login_nonce_hash( $user->user_pass ) ) ) ) {
-					delete_user_meta( $user_id, self::USER_META_NONCE_KEY, $login_nonce );
-					return false;
-				}
-
-				// Records predating action scoping remain valid for login_2fa only.
-				$stored_action = isset( $login_nonce['action'] ) ? sanitize_key( $login_nonce['action'] ) : 'login_2fa';
-				if ( sanitize_key( $action ) !== $stored_action ) {
-					delete_user_meta( $user_id, self::USER_META_NONCE_KEY, $login_nonce );
-					return false;
-				}
-
-				return true;
+		/**
+		 * Claim a pending login challenge before a provider can check or rotate a code.
+		 *
+		 * Only the request that marks the exact verified record may process it. Keep
+		 * that record available to this request so existing provider hooks can still
+		 * read its email transaction, render a challenge or consume its nonce.
+		 *
+		 * @param int    $user_id Account being verified.
+		 * @param string $nonce   Pending login challenge.
+		 * @return bool Whether this request acquired the claim.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function claim_login_nonce( int $user_id, string $nonce ): bool {
+			$record = self::verified_login_nonce_record( $user_id, $nonce, 'login_2fa' );
+			if ( ! $record || isset( $record['claim'] ) ) {
+				return false;
 			}
 
-			// An invalid transaction must not invalidate other browsers' transactions.
-			self::prune_login_nonces( (int) $user_id );
-			return false;
+			$claimed          = $record;
+			$claimed['claim'] = bin2hex( random_bytes( 16 ) );
+			if ( ! self::replace_login_nonce_record( $user_id, $record, $claimed ) ) {
+				return false;
+			}
+
+			self::$login_nonce_claims[ $user_id ][ self::login_nonce_hash( $nonce ) ] = $claimed;
+			// Native providers can render a retry and exit before control returns.
+			register_shutdown_function( array( self::class, 'release_login_nonce' ), $user_id, $nonce );
+			return true;
+		}
+
+		/**
+		 * Release this request's claim if a provider left the challenge in place.
+		 *
+		 * @param int    $user_id Account being verified.
+		 * @param string $nonce   Claimed login challenge.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function release_login_nonce( int $user_id, string $nonce ): void {
+			$hash    = self::login_nonce_hash( $nonce );
+			$claimed = self::$login_nonce_claims[ $user_id ][ $hash ] ?? null;
+			unset( self::$login_nonce_claims[ $user_id ][ $hash ] );
+			if ( $claimed ) {
+				$record = $claimed;
+				unset( $record['claim'] );
+				self::replace_login_nonce_record( $user_id, $claimed, $record );
+			}
+		}
+
+		/**
+		 * Load a nonce available to this request, including the record it claimed.
+		 *
+		 * @param int    $user_id Account being verified.
+		 * @param string $nonce   Pending challenge.
+		 * @param string $hash    Hash of the pending challenge.
+		 * @return array|null The current record available to this request.
+		 *
+		 * @since 4.4.0
+		 */
+		private static function available_login_nonce_record( int $user_id, string $nonce, string $hash ): ?array {
+			if ( isset( self::$login_nonce_claims[ $user_id ][ $hash ] ) ) {
+				return self::$login_nonce_claims[ $user_id ][ $hash ];
+			}
+			foreach ( self::get_login_nonce_records( $user_id ) as $record ) {
+				if ( self::login_nonce_record_matches( $record, $nonce ) ) {
+					return isset( $record['claim'] ) ? null : $record;
+				}
+			}
+			return null;
+		}
+
+		/**
+		 * Verify the available challenge's lifetime, password and action scope.
+		 *
+		 * @param int    $user_id Account being verified.
+		 * @param string $nonce   Pending challenge.
+		 * @param string $action  Expected action scope.
+		 * @return array|null The verified record.
+		 *
+		 * @since 4.4.0
+		 */
+		private static function verified_login_nonce_record( int $user_id, string $nonce, string $action ): ?array {
+			$hash   = self::login_nonce_hash( $nonce );
+			$record = self::available_login_nonce_record( $user_id, $nonce, $hash );
+			if ( ! $record ) {
+				self::prune_login_nonces( $user_id );
+				return null;
+			}
+
+			$user          = \get_userdata( $user_id );
+			$stored_action = isset( $record['action'] ) ? sanitize_key( $record['action'] ) : 'login_2fa';
+			if ( time() > (int) ( $record['expiration'] ?? 0 ) || ! $user || sanitize_key( $action ) !== $stored_action
+				|| ( isset( $record['password_hash'] ) && ! hash_equals( (string) $record['password_hash'], self::login_nonce_hash( $user->user_pass ) ) ) ) {
+				self::replace_login_nonce_record( $user_id, $record );
+				unset( self::$login_nonce_claims[ $user_id ][ $hash ] );
+				return null;
+			}
+			return $record;
 		}
 
 		/**
 		 * Atomically retire a valid transaction before granting a session.
 		 *
-		 * Two requests may validate the same factor concurrently. Only the request
-		 * that actually deletes the exact transaction row is allowed to continue.
+		 * Delete only the exact record this request verified, including any claim.
 		 *
 		 * @param int    $user_id User ID.
 		 * @param string $nonce   Transaction nonce.
@@ -1706,19 +2150,39 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		 * @return bool True only for the one request that consumed the transaction.
 		 *
 		 * @since 4.2.0
+		 * @since 4.4.0 Preserve another request's verification claim during retirement.
 		 */
 		public static function consume_login_nonce( $user_id, $nonce, $action = 'login_2fa' ): bool {
-			if ( ! self::verify_login_nonce( $user_id, $nonce, $action ) ) {
-				return false;
-			}
-
-			foreach ( self::get_login_nonce_records( (int) $user_id ) as $record ) {
-				if ( self::login_nonce_record_matches( $record, (string) $nonce ) ) {
-					return (bool) delete_user_meta( $user_id, self::USER_META_NONCE_KEY, $record );
-				}
+			$record = self::verified_login_nonce_record( (int) $user_id, (string) $nonce, (string) $action );
+			if ( $record && self::replace_login_nonce_record( (int) $user_id, $record ) ) {
+				unset( self::$login_nonce_claims[ $user_id ][ self::login_nonce_hash( (string) $nonce ) ] );
+				return true;
 			}
 
 			return false;
+		}
+
+		/**
+		 * Change or delete a nonce only if its stored value still matches on the writer.
+		 *
+		 * @param int        $user_id     Account being verified.
+		 * @param array      $expected    Exact nonce record read by the caller.
+		 * @param array|null $replacement New record, or null to delete.
+		 * @return bool Whether the writer changed the expected record.
+		 *
+		 * @since 4.4.0
+		 */
+		private static function replace_login_nonce_record( int $user_id, array $expected, ?array $replacement = null ): bool {
+			global $wpdb;
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Compare on the writer and invalidate the meta cache below.
+			if ( null === $replacement ) {
+				$changed = $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->usermeta} WHERE user_id = %d AND meta_key = %s AND BINARY meta_value = %s", $user_id, self::USER_META_NONCE_KEY, \maybe_serialize( $expected ) ) );
+			} else {
+				$changed = $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->usermeta} SET meta_value = %s WHERE user_id = %d AND meta_key = %s AND BINARY meta_value = %s", \maybe_serialize( $replacement ), $user_id, self::USER_META_NONCE_KEY, \maybe_serialize( $expected ) ) );
+			}
+			// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			\wp_cache_delete( $user_id, 'user_meta' );
+			return $changed > 0;
 		}
 
 		/**
@@ -1781,7 +2245,7 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 
 			foreach ( self::get_login_nonce_records( $user_id ) as $record ) {
 				if ( $now > (int) ( $record['expiration'] ?? 0 ) ) {
-					delete_user_meta( $user_id, self::USER_META_NONCE_KEY, $record );
+					self::replace_login_nonce_record( $user_id, $record );
 				}
 			}
 		}
@@ -1857,8 +2321,14 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		 * Login form validation.
 		 *
 		 * @since 0.1-dev
+		 * @since 4.4.0 Claims the nonce before provider verification.
 		 */
 		public static function login_form_validate_2fa() {
+			// Both switch directions are routed by the dedicated challenge handler.
+			if ( 'backup_2fa' === ( $_GET['action'] ?? '' ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Routing only.
+				return;
+			}
+
 			if ( ! isset( $_POST['wp-auth-id'], $_POST['wp-auth-nonce'] ) ) {  // phpcs:ignore WordPress.Security.NonceVerification.Missing
 				return;
 			}
@@ -1875,7 +2345,7 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 			}
 
 			$nonce = ( isset( $_POST['wp-auth-nonce'] ) ) ? sanitize_textarea_field( wp_unslash( $_POST['wp-auth-nonce'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
-			if ( true !== self::verify_login_nonce( $user->ID, $nonce ) ) {
+			if ( ! self::claim_login_nonce( $user->ID, $nonce ) ) {
 				\wp_safe_redirect( \get_bloginfo( 'url' ) );
 				exit;
 			}
@@ -1919,8 +2389,7 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 			 * against a visitor who has just signed in with a passkey.
 			 */
 			if ( ! self::is_answering_challenge() && ! isset( $_REQUEST[ self::INPUT_NAME_RESEND_CODE ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-				self::delete_login_nonce( $user->ID, $nonce );
-				$login_nonce = self::create_login_nonce( $user->ID );
+				$login_nonce = self::retry_login_nonce( $user, $nonce );
 				if ( ! $login_nonce ) {
 					\wp_die( \esc_html__( 'Failed to create a login nonce.', 'wp-2fa' ) );
 				}
@@ -1954,11 +2423,13 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 			 * @param bool     $authenticated Whether authentication has passed.
 			 * @param \WP_User $user          The user being authenticated.
 			 * @param string   $provider      The provider name.
+			 * @param string   $nonce         The verified login challenge nonce.
 			 *
 			 * @since 2.0.0
 			 * @since 4.0.1 Changed from do_action to apply_filters with $authenticated parameter (default-deny).
+			 * @since 4.4.0 Pass the verified login nonce to providers.
 			 */
-			$authenticated = \apply_filters( WP_2FA_PREFIX . 'validate_login_form', $authenticated, $user, $provider );
+			$authenticated = \apply_filters( WP_2FA_PREFIX . 'validate_login_form', $authenticated, $user, $provider, $nonce );
 
 			/**
 			 * Filters whether a provider has authenticated the user.
@@ -2013,7 +2484,9 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 			if ( WP_Helper::is_multisite() && ! get_active_blog_for_user( $user->ID ) && empty( $user->caps ) && empty( $user->caps ) ) {
 				$redirect_to = user_admin_url();
 			} else {
-				$redirect_to = apply_filters( 'login_redirect', \esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ), \esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ), $user ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+				$requested_redirect = $_REQUEST['redirect_to'] ?? ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput -- The challenge was verified and the URL is sanitized below.
+				$requested_redirect = is_string( $requested_redirect ) ? \esc_url_raw( \wp_unslash( $requested_redirect ) ) : '';
+				$redirect_to        = \apply_filters( 'login_redirect', $requested_redirect, $requested_redirect, $user );
 			}
 
 			Backup_Codes::clear_login_attempts( $user );
@@ -2030,7 +2503,7 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 
 				$redirect_to = \apply_filters( WP_2FA_PREFIX . 'post_login_orphan_user_redirect', $redirect_to, $user );
 
-				\wp_safe_redirect( $redirect_to );
+				\wp_safe_redirect( self::safe_redirect_target( $redirect_to, $nonce ) );
 				exit;
 			}
 
@@ -2046,11 +2519,11 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 					$redirect_to = $user->has_cap( 'read' ) ? admin_url( 'profile.php' ) : home_url();
 				}
 
-				\wp_safe_redirect( $redirect_to );
+				\wp_safe_redirect( self::safe_redirect_target( $redirect_to, $nonce ) );
 				exit;
 			}
 
-			\wp_safe_redirect( $redirect_to );
+			\wp_safe_redirect( self::safe_redirect_target( $redirect_to, $nonce ) );
 
 			exit;
 		}
@@ -2097,6 +2570,8 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		 * Should the login session persist between sessions.
 		 *
 		 * @return boolean
+		 *
+		 * @since 4.3.0
 		 */
 		public static function rememberme() {
 			return self::remember_policy( ! empty( $_REQUEST['rememberme'] ) ); //phpcs:ignore
@@ -2136,10 +2611,13 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		 * @param \WP_User $user \WP_User object of the logged-in user.
 		 * @param bool     $is_reset_protection - That call is for reset code.
 		 * @param bool     $send_code           Whether this render may dispatch a code.
+		 * @param string   $transaction         Verified email challenge identifier.
+		 *
+		 * @since 4.4.0 Scope code delivery to this challenge.
 		 *
 		 * @return void
 		 */
-		public static function email_authentication_page( $user, $is_reset_protection = false, $send_code = true ) {
+		public static function email_authentication_page( $user, $is_reset_protection = false, $send_code = true, string $transaction = '' ) {
 			if ( ! $user ) {
 				return;
 			}
@@ -2148,18 +2626,17 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 			$text_to_display = ( $is_reset_protection ) ? 'default-text-pw-reset-code-page' : $use_default;
 
 			if ( $send_code ) {
-				Code_Guard::send_once(
-					static function () use ( $user, $is_reset_protection ) {
-						return Setup_Wizard::send_authentication_setup_email( $user->ID, 'nominated_email_address', $is_reset_protection );
-					},
-					$user
-				);
+				self::send_email_challenge_code( $user, $is_reset_protection ? 'reset' : Email::METHOD_NAME, $transaction );
 			}
 
 			require_once ABSPATH . '/wp-admin/includes/template.php';
 			?>
 			<?php echo WP2FA::get_wp2fa_white_label_setting( $text_to_display, true );  // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
-			<?php self::print_dispatch_failure(); ?>
+			<?php
+			if ( ! $is_reset_protection ) {
+				self::print_dispatch_failure();
+			}
+			?>
 			<p>
 			</br>
 				<label for="authcode"><?php \esc_html_e( 'Verification Code:', 'wp-2fa' ); ?></label>
@@ -2175,55 +2652,154 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		}
 
 		/**
-		 * Validates the users input token.
+		 * Get the delivery recipient designated by the email provider's policy.
 		 *
-		 * @since 0.1-dev
+		 * @param \WP_User $user    Account being verified.
+		 * @param string   $purpose Email code purpose.
+		 * @return string The email address.
 		 *
-		 * @param \WP_User $user \WP_User object of the logged-in user.
-		 * @return boolean
+		 * @since 4.4.0
 		 */
-		public static function validate_email_authentication( $user ) {
-			if ( ! isset( $user->ID ) || ! isset( $_REQUEST['authcode'] ) ) {
-				return false;
+		public static function email_challenge_recipient( \WP_User $user, string $purpose ): string {
+			if ( 'backup_email' === $purpose ) {
+				$recipient = Settings_Utils::get_setting_role( User_Helper::get_user_role( $user ), 'specify-backup-email', true )
+					? User_Helper::get_backup_email_for_user( $user )
+					: $user->user_email;
+			} else {
+				$recipient = User_Helper::get_nominated_email_for_user( $user );
 			}
-			return Authentication::validate_token( $user, \sanitize_text_field( \wp_unslash( $_REQUEST['authcode'] ) ) );
+			return \sanitize_email( $recipient );
 		}
 
 		/**
-		 * Send the email code if missing or requested. Stop the authentication
-		 * validation if a new token has been generated and sent.
+		 * Send a code for this email challenge.
 		 *
-		 * @param  \WP_User $user \WP_User object of the logged-in user.
-		 * @param bool     $is_reset_protection - That call is for reset code.
+		 * @param \WP_User $user        Account being verified.
+		 * @param string   $purpose     Email code purpose.
+		 * @param string   $transaction Verified email challenge identifier.
+		 * @param bool     $force       Whether to replace an active code.
+		 * @return bool Whether a code is active or was sent.
 		 *
-		 * @return boolean
-		 *
-		 * @since 3.0.0
+		 * @since 4.4.0
 		 */
-		public static function pre_process_email_authentication( $user, $is_reset_protection = false ) {
-			if ( isset( $user->ID ) && isset( $_REQUEST[ self::INPUT_NAME_RESEND_CODE ] ) ) { //phpcs:ignore -- nonce
-				/*
-				 * Resends no longer spend verification attempts, so nothing else
-				 * would stop a held-down button, or a script, from filling the
-				 * user's inbox. One code per debounce window; the one already sent
-				 * is still good.
-				 */
-				if ( ! Code_Guard::may_resend( $user ) ) {
-					self::$resend_withheld = true;
-
-					return true;
-				}
-
-				Code_Guard::dispatch(
-					static function () use ( $user, $is_reset_protection ) {
-						return Setup_Wizard::send_authentication_setup_email( $user->ID, 'nominated_email_address', $is_reset_protection );
-					},
-					$user
-				);
-
+		public static function send_email_challenge_code( \WP_User $user, string $purpose, string $transaction, bool $force = false ): bool {
+			$recipient = self::email_challenge_recipient( $user, $purpose );
+			$issued    = Authentication::email_code_issued_at( $user, $purpose, $recipient, $transaction );
+			if ( ! $force && isset( $_POST[ self::INPUT_NAME_RESEND_CODE ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Explicit resends dispatch before rendering.
+				return $issued > 0;
+			}
+			// Rendering the same challenge again should keep its unexpired code.
+			if ( ! $force && $issued > 0 ) {
 				return true;
 			}
-			return false;
+
+			return Code_Guard::succeeded(
+				Code_Guard::dispatch(
+					static function () use ( $user, $purpose, $transaction ) {
+						return Setup_Wizard::send_authentication_setup_email( $user->ID, '', 'reset' === $purpose, '', $purpose, $transaction );
+					},
+					$user,
+					false
+				)
+			);
+		}
+
+		/**
+		 * Validate a submitted one-time email code.
+		 *
+		 * @param \WP_User $user        Account being verified.
+		 * @param string   $purpose     Email code purpose.
+		 * @param string   $transaction Verified email challenge identifier.
+		 * @return bool
+		 *
+		 * @since 0.1-dev
+		 * @since 4.4.0 Verify a purpose- and transaction-scoped code.
+		 */
+		public static function validate_email_authentication( $user, string $purpose = Email::METHOD_NAME, string $transaction = '' ) {
+			$code = $_POST['authcode'] ?? ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- The challenge nonce is verified by the caller.
+			return $user instanceof \WP_User
+				&& is_string( $code )
+				&& Authentication::consume_email_code( $user, $purpose, self::email_challenge_recipient( $user, $purpose ), $transaction, \sanitize_text_field( \wp_unslash( $code ) ) );
+		}
+
+		/**
+		 * Send a replacement email code if requested and outside the resend cooldown.
+		 *
+		 * @param \WP_User $user                Account being verified.
+		 * @param bool     $is_reset_protection Whether the challenge is a password reset.
+		 * @param string   $transaction         Verified email challenge identifier.
+		 * @param string   $purpose             Email provider name.
+		 * @return bool Whether a resend was requested.
+		 *
+		 * @since 3.0.0
+		 * @since 4.4.0 Scope resends to the email challenge.
+		 */
+		public static function pre_process_email_authentication( $user, $is_reset_protection = false, string $transaction = '', string $purpose = Email::METHOD_NAME ) {
+			if ( ! $user instanceof \WP_User || ! isset( $_POST[ self::INPUT_NAME_RESEND_CODE ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- The challenge nonce is verified by the caller.
+				return false;
+			}
+			$purpose = $is_reset_protection ? 'reset' : $purpose;
+			$issued  = Authentication::email_code_issued_at( $user, $purpose, self::email_challenge_recipient( $user, $purpose ), $transaction );
+			if ( $issued > 0 && time() - $issued < Code_Guard::debounce_seconds() ) {
+				self::$resend_withheld = true;
+			} else {
+				self::send_email_challenge_code( $user, $purpose, $transaction, true );
+			}
+			return true;
+		}
+
+		/**
+		 * Process a native email login challenge and render its retry when needed.
+		 *
+		 * @param \WP_User $user     Account being verified.
+		 * @param string   $provider Email provider selected for this submission.
+		 * @param string   $nonce    Verified challenge nonce.
+		 * @return bool Whether verification succeeded.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function validate_email_login_form( \WP_User $user, string $provider, string $nonce ): bool {
+			$transaction = self::email_code_transaction( $user->ID, $nonce );
+			$resend      = isset( $_POST[ self::INPUT_NAME_RESEND_CODE ] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- The challenge nonce is verified by the caller.
+			$submitted   = isset( $_POST['authcode'] ) && is_string( $_POST['authcode'] ) && '' !== trim( $_POST['authcode'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			if ( ! $resend && $submitted && self::validate_email_authentication( $user, $provider, $transaction ) ) {
+				return true;
+			}
+
+			$fresh_nonce = self::retry_login_nonce( $user, $nonce );
+			if ( ! $fresh_nonce ) {
+				\wp_die( \esc_html__( 'Authentication transaction has expired or was already used.', 'wp-2fa' ) );
+			}
+			$redirect_to = isset( $_POST['redirect_to'] ) && is_string( $_POST['redirect_to'] ) ? \esc_url_raw( \wp_unslash( $_POST['redirect_to'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+
+			if ( $resend ) {
+				self::pre_process_email_authentication( $user, false, $transaction, $provider );
+				self::login_html( $user, $fresh_nonce['key'], $redirect_to, self::resend_notice(), $provider );
+				exit;
+			}
+			if ( ! isset( $_POST['authcode'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- The challenge nonce is verified by the caller.
+				self::login_html( $user, $fresh_nonce['key'], $redirect_to, '', $provider );
+				exit;
+			}
+
+			\do_action( 'wp_login_failed', $user->user_login, new \WP_Error( 'authentication_failed', __( '<strong>Error</strong>: User cannot be authenticated.', 'wp-2fa' ) ) );
+			if ( $submitted && 'backup_email' !== $provider && ! Authentication::check_number_of_attempts( $user ) ) {
+				Authentication::clear_login_attempts( $user );
+				Authentication::discard_email_code( $user, $provider, $transaction );
+				self::delete_login_nonce( $user->ID, $fresh_nonce['key'] );
+				\wp_safe_redirect( \wp_login_url() );
+				exit;
+			}
+
+			$message      = \esc_html__( 'ERROR: Invalid verification code.', 'wp-2fa' );
+			$replace_code = $submitted && 'backup_email' !== $provider && Code_Guard::is_rotation_enabled();
+			if ( $replace_code ) {
+				if ( self::send_email_challenge_code( $user, $provider, $transaction, true ) ) {
+					$message .= ' ' . \esc_html__( 'For security reasons you have been sent a new code via email. Please use this new code to log in.', 'wp-2fa' );
+				}
+			}
+			self::login_html( $user, $fresh_nonce['key'], $redirect_to, $message, $provider, ! $replace_code );
+			exit;
 		}
 
 		/**
@@ -2258,7 +2834,7 @@ if ( ! class_exists( '\WP2FA\Authenticator\Login' ) ) {
 		/**
 		 * The challenge form's scripts.
 		 *
-		 * - code-focus.js, always: the cursor goes to the code field.
+		 * - code-focus.js, always: focus the code field and enhance the method switches.
 		 * - user-login.js, which checks the code over REST: only registered when REST is on
 		 *   (Endpoints), so without REST the native form post is left alone.
 		 *

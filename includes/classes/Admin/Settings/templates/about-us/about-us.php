@@ -57,6 +57,8 @@ $melapress_plugins = array(
  * @param string $wp_url      WordPress.org slug for install link.
  *
  * @return array{label:string,url:string,class:string}|null Null when plugin is active.
+ *
+ * @since 4.3.0
  */
 function wp2fa_get_plugin_card_button( string $plugin_slug, string $wp_url ) {
 	if ( is_plugin_active( $plugin_slug ) ) {

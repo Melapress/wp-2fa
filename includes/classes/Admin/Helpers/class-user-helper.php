@@ -30,6 +30,7 @@ use WP2FA\Admin\Controllers\Methods;
 use WP2FA\Admin\Controllers\Settings;
 use WP2FA\Licensing\Licensing_Factory;
 use WP2FA\Authenticator\Authentication;
+use WP2FA\Abilities\Ability_Store;
 use WP2FA\Authenticator\Login;
 use WP2FA\Admin\Helpers\Email_Templates;
 use WP2FA\Extensions\Zero_Setup_Email\Zero_Setup_Email;
@@ -46,75 +47,111 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 	class User_Helper {
 		/**
 		 * Enabled 2fa method for user meta name.
+		 *
+		 * @since 4.3.0
 		 */
 		public const ENABLED_METHODS_META_KEY = WP_2FA_PREFIX . 'enabled_methods';
 		/**
 		 * Email token for user meta name.
+		 *
+		 * @since 4.3.0
 		 */
 		public const TOKEN_META_KEY = WP_2FA_PREFIX . 'email_token';
 		/**
 		 * Global settings hash for user meta name
 		 * That is used to check if user needs to be re-checked / re-configured, if the settings of the plugin are changed, probably the user settings also need to be changed - that meta holds the key to check against.
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_SETTINGS_HASH = WP_2FA_PREFIX . 'global_settings_hash';
 		/**
 		 * The meta name for the user 2FA status in the plugin.
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_2FA_STATUS = WP_2FA_PREFIX . '2fa_status';
 		/**
 		 * The user grace period expired meta key.
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_GRACE_KEY = WP_2FA_PREFIX . 'user_grace_period_expired';
 		/**
 		 * The user grace period expiry date meta key.
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_GRACE_EXPIRY_KEY = WP_2FA_PREFIX . 'grace_period_expiry';
 		/**
 		 * The grace settings the user's current deadline was worked out from.
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_GRACE_BASIS_KEY = WP_2FA_PREFIX . 'grace_period_basis';
 		/**
 		 * Each role's grace basis as it stood when the per-user basis was introduced.
+		 *
+		 * @since 4.3.0
 		 */
 		public const LEGACY_GRACE_BASES = WP_2FA_PREFIX . 'legacy_grace_bases';
 		/**
 		 * The user locked status.
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_LOCKED_STATUS = WP_2FA_PREFIX . 'is_locked';
 		/**
 		 * The user enforcement status.
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_ENFORCED_INSTANTLY = WP_2FA_PREFIX . 'user_enforced_instantly';
 		/**
 		 * The user reconfigure 2fa status.
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_NEEDS_TO_RECONFIGURE_2FA = WP_2FA_PREFIX . 'user_needs_to_reconfigure_2fa';
 		/**
 		 * The user enforcement state.
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_ENFORCEMENT_STATE = WP_2FA_PREFIX . 'enforcement_state';
 		/**
 		 * The user nag dismissed flag.
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_NAG_DISMISSED = WP_2FA_PREFIX . 'update_nag_dismissed';
 		/**
 		 * The default status of the user which has no status set yet.
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_UNDETERMINED_STATUS = 'no_determined_yet';
 		/**
 		 * The last login date for the user.
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_LOGIN_DATE = 'login_date';
 		/**
 		 * The reset password for the user is valid.
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_RESET_PASSWORD_VALID = 'reset_password_valid';
 		/**
 		 * The nominated global email address for the user.
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_NOMINATED_EMAIL = WP_2FA_PREFIX . 'nominated_email_address';
 		/**
 		 * The backup email address for the user - for backup methods when app is in use.
+		 *
+		 * @since 4.3.0
 		 */
 		public const USER_BACKUP_EMAIL = WP_2FA_PREFIX . 'backup_email_address';
 		/**
@@ -200,6 +237,15 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 		 * @since 2.4.1
 		 */
 		private static $update_started = false;
+
+		/**
+		 * Users whose policy refresh has already run for this request.
+		 *
+		 * @var array<int,bool>
+		 *
+		 * @since 4.4.0
+		 */
+		private static $refreshed_policy_users = array();
 
 		/**
 		 * Whether the current user may remove, reset or unlock another user's 2FA.
@@ -1050,6 +1096,8 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 
 		/**
 		 * Find the administrator role on the current site or network main site.
+		 *
+		 * @since 4.3.0
 		 */
 		private static function get_multisite_administrator_role(): string {
 			$role = self::get_current_site_administrator_role();
@@ -1073,6 +1121,8 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 
 		/**
 		 * Find the role that grants site administration in the live role registry.
+		 *
+		 * @since 4.3.0
 		 */
 		private static function get_current_site_administrator_role(): string {
 			foreach ( \wp_roles()->roles as $role_name => $role ) {
@@ -1165,14 +1215,17 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 		/**
 		 * Removes all the meta keys associated with the given user.
 		 *
-		 * @param int|\WP_User|null $user                         - The WP user for which we have to remove the meta data.
-		 * @param bool              $preserve_second_factor_limit - Keep legacy attempts during automatic policy reconfiguration.
+		 * @param int|\WP_User|null $user                         Account whose 2FA metadata is removed.
+		 * @param bool              $preserve_second_factor_limit Whether to keep legacy second-factor attempt data.
+		 * @param bool              $remove_passkeys              Whether to remove passkey metadata. Defaults to false.
 		 *
 		 * @return void
 		 *
 		 * @since 2.2.0
+		 * @since 4.2.0 Added the $preserve_second_factor_limit parameter for automatic policy reconfiguration.
+		 * @since 4.4.0 Added the $remove_passkeys parameter for full 2FA configuration resets.
 		 */
-		public static function remove_all_2fa_meta_for_user( $user = null, bool $preserve_second_factor_limit = false ) {
+		public static function remove_all_2fa_meta_for_user( $user = null, bool $preserve_second_factor_limit = false, bool $remove_passkeys = false ) {
 			self::set_proper_user( $user );
 
 			// Nobody to act on - an unknown user resolves to ID 0.
@@ -1192,7 +1245,7 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 				if ( $preserve_second_factor_limit && WP_2FA_PREFIX . 'second_factor_limit' === $meta_name ) {
 					continue;
 				}
-				if ( strpos( $meta_name, 'passkey' ) === false ) {
+				if ( $remove_passkeys || strpos( $meta_name, 'passkey' ) === false ) {
 					self::remove_meta( $meta_name, $user );
 				}
 			}
@@ -1240,6 +1293,120 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 			self::set_proper_user( $user );
 
 			return ! empty( self::get_enabled_method_for_user() );
+		}
+
+		/**
+		 * Whether the current policy restricts the user to 2FA enrollment.
+		 *
+		 * @param \WP_User $user The account making the request.
+		 *
+		 * @return bool
+		 *
+		 * @since 4.4.0
+		 */
+		public static function requires_immediate_setup( \WP_User $user ): bool {
+			// The policy check can enroll users automatically when zero-setup email is enabled.
+			return $user->exists() && self::setup_is_due( $user )
+				&& self::user_must_configure_2fa( $user ) && ! self::is_user_using_two_factor( $user );
+		}
+
+		/**
+		 * Whether the current enrollment policy is due now.
+		 *
+		 * @param \WP_User $user Account to inspect.
+		 * @param bool     $read_only Resolve the expiry action if policy was not refreshed.
+		 * @return bool
+		 * @since 4.4.0
+		 */
+		private static function setup_is_due( \WP_User $user, bool $read_only = false ): bool {
+			$role         = self::get_user_role( $user );
+			$grace_policy = Settings_Utils::get_setting_role( $role, 'grace-policy' );
+			if ( 'no-grace-period' === $grace_policy ) {
+				return true;
+			}
+
+			// The grace-period handler can also require enrollment when a deadline expires.
+			$expiry = (int) self::get_user_expiry_date( $user );
+			return $expiry > 0 && $expiry <= time() && (
+				self::get_user_enforced_instantly( $user )
+				|| ( $read_only && 'configure-right-away' === Settings_Utils::get_setting_role( $role, 'grace-policy-after-expire-action' ) )
+			);
+		}
+
+		/**
+		 * Inspect immediate enrollment for previews and read-only requests.
+		 *
+		 * @param \WP_User $user Account to inspect.
+		 * @return bool
+		 * @since 4.4.0
+		 */
+		public static function has_pending_immediate_setup( \WP_User $user ): bool {
+			return self::without_policy_refresh(
+				static function () use ( $user ) {
+					return $user->exists()
+						&& ! self::is_user_using_two_factor( $user )
+						&& self::setup_is_due( $user, true )
+						&& ! self::run_user_exclusion_check( $user )
+						&& self::policy_requires_2fa_for_user( $user );
+				},
+				$user
+			);
+		}
+
+		/**
+		 * Error for an authenticated account that still needs to enroll.
+		 *
+		 * @return \WP_Error
+		 *
+		 * @since 4.4.0
+		 */
+		public static function get_setup_required_error(): \WP_Error {
+			return new \WP_Error(
+				'wp2fa_setup_required',
+				\__( 'Set up two-factor authentication to continue.', 'wp-2fa' ),
+				array( 'status' => 403 )
+			);
+		}
+
+		/**
+		 * Refresh the policy for the account being authenticated or authorized.
+		 *
+		 * @param \WP_User $user Account whose request is being checked.
+		 * @return void
+		 *
+		 * @since 4.4.0
+		 */
+		public static function refresh_request_user_policy( \WP_User $user ): void {
+			// Earlier lookups can have refreshed another account.
+			if ( $user->exists() && ( ! self::$update_started || ! isset( self::$refreshed_policy_users[ $user->ID ] ) ) ) {
+				self::$user = $user;
+				self::refresh_user_policy();
+			}
+		}
+
+		/**
+		 * Check account access before dispatching an authenticated request.
+		 *
+		 * @param \WP_User $user WordPress user already resolved for this request.
+		 * @return \WP_Error|null The lock or setup requirement, if either applies.
+		 *
+		 * @since 4.4.0
+		 */
+		public static function get_request_access_error( \WP_User $user ): ?\WP_Error {
+			if ( ! $user->exists() ) {
+				return null;
+			}
+
+			self::refresh_request_user_policy( $user );
+
+			// Policy refresh can revoke stored sessions without clearing the current request's user.
+			$checked = Login::run_authentication_check( $user, '' );
+			if ( \is_wp_error( $checked ) ) {
+				$checked->add_data( array( 'status' => 403 ) );
+				return $checked;
+			}
+
+			return self::requires_immediate_setup( $user ) ? self::get_setup_required_error() : null;
 		}
 
 		/**
@@ -1490,16 +1657,18 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 		/**
 		 * Removes 2FA meta for the given user.
 		 *
-		 * @param int|\WP_User|null $user - The WP user we should extract the meta data for.
+		 * @param int|\WP_User|null $user            Account whose 2FA configuration is reset.
+		 * @param bool              $remove_passkeys Whether to remove passkey metadata. Defaults to false.
 		 *
 		 * @return void
 		 *
 		 * @since 2.2.2
+		 * @since 4.4.0 Added the $remove_passkeys parameter and made resets clear outstanding temporary login bypasses in Premium.
 		 */
-		public static function remove_2fa_for_user( $user = null ) {
+		public static function remove_2fa_for_user( $user = null, bool $remove_passkeys = false ) {
 			self::set_proper_user( $user );
 
-			self::remove_all_2fa_meta_for_user( $user );
+			self::remove_all_2fa_meta_for_user( $user, false, $remove_passkeys );
 			if ( self::get_user() instanceof \WP_User ) {
 				Authentication::clear_second_factor_failures( self::get_user() );
 			}
@@ -1598,6 +1767,8 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 		 *
 		 * @param mixed $user_id - The user ID to validate.
 		 * @return int|false - Returns a valid user ID or false if invalid.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function validate_user_id( $user_id ) {
 			$user_id = intval( $user_id );
@@ -1662,6 +1833,8 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 		 * @param int|\WP_User|null $user - The WP user we should extract the meta data for.
 		 *
 		 * @return boolean
+		 *
+		 * @since 4.3.0
 		 */
 		public static function needs_to_reconfigure_method( $user = null ): bool {
 
@@ -1695,7 +1868,7 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 
 			$is_user_instantly_enforced = self::get_user_enforced_instantly();
 			if ( $is_user_instantly_enforced ) {
-				// no need to lock the account if the user is enforced to set 2FA up instantly.
+				// Immediate enforcement restricts requests and keeps the enrollment session open.
 				return false;
 			}
 
@@ -1851,10 +2024,31 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 		 */
 		private static function get_excluded_sites() {
 			if ( null === self::$excluded_sites ) {
-				self::$excluded_sites = self::as_list( WP2FA::get_wp2fa_setting( 'excluded_sites' ) );
+				self::$excluded_sites = array_map( 'intval', self::as_list( WP2FA::get_wp2fa_setting( 'excluded_sites' ) ) );
 			}
 
 			return self::$excluded_sites;
+		}
+
+		/**
+		 * Site exclusions apply to the account only when all its active sites are excluded.
+		 *
+		 * @param int $user_id Account to check.
+		 * @return bool
+		 */
+		private static function is_excluded_by_site( int $user_id ): bool {
+			if ( ! WP_Helper::is_multisite() || $user_id <= 0 ) {
+				return false;
+			}
+
+			$excluded_sites = self::get_excluded_sites();
+			if ( empty( $excluded_sites ) ) {
+				return false;
+			}
+
+			$member_sites = array_keys( \get_blogs_of_user( $user_id ) );
+
+			return ! empty( $member_sites ) && empty( array_diff( $member_sites, $excluded_sites ) );
 		}
 
 		/**
@@ -1873,7 +2067,7 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 		}
 
 		/**
-		 * Caches and returns the globally set included sites
+		 * Returns the selected sites that can require 2FA enrollment.
 		 *
 		 * @return array
 		 *
@@ -1881,7 +2075,8 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 		 */
 		private static function get_included_sites() {
 			if ( null === self::$included_sites ) {
-				self::$included_sites = self::as_list( WP2FA::get_wp2fa_setting( 'included_sites' ) );
+				$selected_sites       = array_map( 'intval', self::as_list( WP2FA::get_wp2fa_setting( 'included_sites' ) ) );
+				self::$included_sites = array_diff( $selected_sites, self::get_excluded_sites() );
 			}
 
 			return self::$included_sites;
@@ -1927,7 +2122,6 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 				self::$update_started = true;
 				$user_roles           = $roles;
 			}
-			$user_excluded  = false;
 			$excluded_users = self::get_excluded_users();
 			if ( ! empty( $excluded_users ) ) {
 
@@ -1948,32 +2142,7 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 				}
 			}
 
-			if ( WP_Helper::is_multisite() ) {
-				$excluded_sites = self::get_excluded_sites();
-				if ( ! empty( $excluded_sites ) && is_array( $excluded_sites ) ) {
-
-					foreach ( $excluded_sites as $site_id ) {
-						if ( is_user_member_of_blog( $user_id, $site_id ) ) {
-							// User is a member of the blog we are excluding from 2FA.
-							return true;
-						} else {
-							// User is NOT a member of the blog we are excluding.
-							$user_excluded = false;
-						}
-					}
-				}
-
-				$included_sites = self::get_included_sites();
-				if ( $included_sites && is_array( $included_sites ) ) {
-					foreach ( $included_sites as $site_id ) {
-						if ( is_user_member_of_blog( $user_id, $site_id ) ) {
-							$user_excluded = false;
-						}
-					}
-				}
-			}
-
-			return $user_excluded;
+			return self::is_excluded_by_site( (int) $user_id );
 		}
 
 		/**
@@ -2133,6 +2302,43 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 		}
 
 		/**
+		 * Resolve policy coverage without updating the target account.
+		 *
+		 * @param \WP_User $user Account to inspect.
+		 * @return bool
+		 * @since 4.4.0
+		 */
+		public static function policy_requires_2fa_without_refresh( \WP_User $user ): bool {
+			return self::without_policy_refresh(
+				static function () use ( $user ) {
+					return self::policy_requires_2fa_for_user( $user );
+				},
+				$user
+			);
+		}
+
+		/**
+		 * Preserve the caller's user context during a read-only policy check.
+		 *
+		 * @param callable      $reader Policy check.
+		 * @param \WP_User|null $user   Optional freshly resolved user for the policy check.
+		 * @return bool Result of the read-only policy check.
+		 * @since 4.4.0
+		 */
+		public static function without_policy_refresh( callable $reader, ?\WP_User $user = null ): bool {
+			$previous_user        = self::$user;
+			$previous_refresh     = self::$update_started;
+			self::$user           = $user ?? $previous_user;
+			self::$update_started = true;
+			try {
+				return $reader();
+			} finally {
+				self::$user           = $previous_user;
+				self::$update_started = $previous_refresh;
+			}
+		}
+
+		/**
 		 * Runs the necessary checks to figure out if the user is enforced based on current plugin settings.
 		 *
 		 * @param \WP_User $user User to evaluate.
@@ -2160,7 +2366,10 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 
 			$current_policy = Settings_Utils::get_setting_role( self::get_user_role( $user_id ), 'enforcement-policy' );
 
-			if ( Settings_Utils::string_to_bool( WP2FA::get_wp2fa_setting( 'superadmins-role-exclude' ) ) && is_super_admin( $user_id ) ) {
+			if (
+				self::is_excluded_by_site( (int) $user_id )
+				|| ( Settings_Utils::string_to_bool( WP2FA::get_wp2fa_setting( 'superadmins-role-exclude' ) ) && is_super_admin( $user_id ) )
+			) {
 				return false;
 			}
 
@@ -2330,8 +2539,8 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 		/**
 		 * Sets the nominated email for the user. If the email is the same as the current user email from the WP - the meta is not populated.
 		 *
-		 * @param string            $email - The token to set for the user.
-		 * @param int|\WP_User|null $user  - The WP user we should extract the meta data for.
+		 * @param string|null       $email - The nominated email address, if supplied.
+		 * @param int|\WP_User|null $user  - The user whose nominated email will be updated.
 		 *
 		 * @return mixed
 		 *
@@ -2340,7 +2549,7 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 		public static function set_nominated_email_for_user( ?string $email, $user = null ) {
 			self::set_proper_user( $user );
 
-			$email = \sanitize_email( \wp_unslash( $email ) );
+			$email = \sanitize_email( \wp_unslash( $email ?? '' ) );
 
 			if ( ! empty( $email ) ) {
 				if ( self::get_user()->user_email !== $email ) {
@@ -2437,7 +2646,21 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 		}
 
 		/**
-		 * Updates teh user metadata. Checks for changes in the global settings, and if it finds some, checks these against the given user metadata settings hash and updates the user metadata if necessary.
+		 * Detects cached exclusions left by earlier multisite membership checks.
+		 *
+		 * @param \WP_User $user Account whose policy is being refreshed.
+		 * @return bool
+		 */
+		private static function has_stale_site_exclusion( \WP_User $user ): bool {
+			return WP_Helper::is_multisite()
+				&& ! empty( self::get_excluded_sites() )
+				&& self::USER_STATE_STATUSES['excluded'] === self::get_meta( self::USER_ENFORCEMENT_STATE, $user )
+				&& ! self::run_user_exclusion_check( $user )
+				&& ! ( Settings_Utils::string_to_bool( WP2FA::get_wp2fa_setting( 'superadmins-role-exclude' ) ) && is_super_admin( $user->ID ) );
+		}
+
+		/**
+		 * Updates the user's policy when it is stale.
 		 *
 		 * @return void
 		 *
@@ -2446,8 +2669,9 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 		private static function update_meta_if_necessary() {
 			$global_settings_hash = Settings_Utils::get_option( WP_2FA_PREFIX . 'settings_hash' );
 			if ( ! empty( $global_settings_hash ) ) {
-				$stored_hash = self::get_global_settings_hash_for_user( self::get_user() );
-				if ( $global_settings_hash !== $stored_hash ) {
+				$user        = self::get_user();
+				$stored_hash = self::get_global_settings_hash_for_user( $user );
+				if ( $global_settings_hash !== $stored_hash || self::has_stale_site_exclusion( $user ) ) {
 					/*
 					 * update necessary user attributes (user meta) based on changed settings; the enforcement check
 					 * needs to run first as function "set_user_policies_and_grace" relies on having the correct values.
@@ -2477,8 +2701,8 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 					 * Written last, and only once the four updates above have
 					 * actually completed.
 					 *
-					 * This hash is the sole gate on whether this block ever runs
-					 * again for this policy version. Committing it first meant any
+					 * This hash records whether the user has received the current
+					 * settings. Committing it first meant any
 					 * failure among those updates — a fatal in a hooked callback, a
 					 * request that died mid-way, an unresolvable role — left the
 					 * user marked current while carrying state computed under the
@@ -2722,9 +2946,26 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\User_Helper' ) ) {
 			}
 
 			if ( false !== self::$user && 0 !== self::$user->ID && false === self::$update_started ) {
-				self::$update_started = true;
+				self::refresh_user_policy();
+			}
+		}
 
+		/**
+		 * Run the existing policy refresh for the selected user.
+		 *
+		 * @return void
+		 *
+		 * @since 4.4.0
+		 */
+		private static function refresh_user_policy(): void {
+			$user_id                                  = self::$user->ID;
+			self::$update_started                     = true;
+			self::$refreshed_policy_users[ $user_id ] = true;
+			try {
 				self::update_meta_if_necessary();
+			} catch ( \Throwable $error ) {
+				unset( self::$refreshed_policy_users[ $user_id ] );
+				throw $error;
 			}
 		}
 	}

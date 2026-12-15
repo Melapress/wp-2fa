@@ -40,6 +40,8 @@ if ( ! class_exists( '\WP2FA\Utils\Upgrade_Guard' ) ) {
 		 * Option name storing the last known file-version hash.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		private const VERSION_HASH_OPTION = 'wp_2fa_file_version_hash';
 
@@ -47,6 +49,8 @@ if ( ! class_exists( '\WP2FA\Utils\Upgrade_Guard' ) ) {
 		 * Transient flag set during an active upgrade transition.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		private const UPGRADING_TRANSIENT = 'wp_2fa_upgrading';
 
@@ -54,6 +58,8 @@ if ( ! class_exists( '\WP2FA\Utils\Upgrade_Guard' ) ) {
 		 * Whether safe mode is currently active.
 		 *
 		 * @var bool
+		 *
+		 * @since 4.3.0
 		 */
 		private static $safe_mode = false;
 
@@ -187,47 +193,51 @@ if ( ! class_exists( '\WP2FA\Utils\Upgrade_Guard' ) ) {
 		 * @since 4.0.0
 		 */
 		private static function invalidate_opcache(): void {
-			if ( ! function_exists( 'opcache_invalidate' ) ) {
+			if ( ! self::can_invalidate_opcache() ) {
 				return;
 			}
 
-			if ( function_exists( 'opcache_reset' ) && ! self::is_opcache_file_invalidation_available() ) {
-				// If per-file invalidation isn't available, reset the entire cache.
-				// This is a last resort — it affects all PHP files on the server.
-				\opcache_reset();
-				return;
-			}
-
-			// Invalidate all PHP files in the plugin directory.
-			$plugin_dir = WP_2FA_PATH;
-			self::invalidate_directory( $plugin_dir );
+			self::invalidate_directory( WP_2FA_PATH );
 		}
 
 		/**
-		 * Check if OPcache supports per-file invalidation.
+		 * Check if this request can use the OPcache API.
 		 *
 		 * @return bool
 		 *
 		 * @since 4.0.0
 		 */
-		private static function is_opcache_file_invalidation_available(): bool {
+		private static function can_invalidate_opcache(): bool {
+			if ( ! function_exists( 'opcache_invalidate' ) || ! filter_var( ini_get( 'opcache.enable' ), FILTER_VALIDATE_BOOLEAN ) ) {
+				return false;
+			}
+
 			// OPcache is typically disabled for CLI (opcache.enable_cli=0).
 			if ( 'cli' === PHP_SAPI && ! filter_var( ini_get( 'opcache.enable_cli' ), FILTER_VALIDATE_BOOLEAN ) ) {
 				return false;
 			}
 
-			// opcache.restrict_api can prevent invalidation from certain paths.
-			$restrict_api = (string) ini_get( 'opcache.restrict_api' );
-			if ( '' !== $restrict_api ) {
-				// Check if current script path starts with the restriction.
-				// In CLI/WP-CLI, SCRIPT_FILENAME may be absent or point to the phar.
-				$script_path = $_SERVER['SCRIPT_FILENAME'] ?? '';
-				if ( '' === $script_path || 0 !== strpos( $script_path, $restrict_api ) ) {
-					return false;
-				}
+			if ( '' === (string) ini_get( 'opcache.restrict_api' ) ) {
+				return true;
 			}
 
-			return true;
+			if ( ! function_exists( 'opcache_get_status' ) ) {
+				return false;
+			}
+
+			// PHP checks its internal request path, which can differ from SCRIPT_FILENAME.
+			// Probe the same restriction once before invalidating files.
+			\set_error_handler(
+				static function ( int $severity, string $message ): bool {
+					return 'Zend OPcache API is restricted by "restrict_api" configuration directive' === $message;
+				},
+				E_WARNING
+			);
+			try {
+				return is_array( \opcache_get_status( false ) );
+			} finally {
+				\restore_error_handler();
+			}
 		}
 
 		/**
@@ -351,7 +361,7 @@ if ( ! class_exists( '\WP2FA\Utils\Upgrade_Guard' ) ) {
 			}
 
 			// Invalidate OPcache to help the next request succeed.
-			if ( function_exists( 'opcache_invalidate' ) && isset( $error['file'] ) ) {
+			if ( isset( $error['file'] ) && self::can_invalidate_opcache() ) {
 				\opcache_invalidate( $error['file'], true );
 			}
 

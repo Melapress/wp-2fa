@@ -34,31 +34,39 @@ if ( ! defined( 'ABSPATH' ) ) {
 if ( ! class_exists( '\WP2FA\Admin\Helpers\Ajax_Helper' ) ) {
 	/**
 	 * Responsible for the proper AJAX calls and responses.
+	 *
+	 * @since 4.3.0
 	 */
 	class Ajax_Helper {
 
 		/**
 		 * Cache TTL for search results (in seconds).
+		 *
+		 * @since 4.3.0
 		 */
 		private const CACHE_TTL = 300; // 5 minutes
 
 		/**
 		 * Rate limit attempts per minute.
+		 *
+		 * @since 4.3.0
 		 */
 		private const RATE_LIMIT_ATTEMPTS = 5;
 
 		/**
 		 * Verifies nonce and user permissions for AJAX requests.
 		 *
-		 * @param string $nonce_action The nonce action to verify.
-		 * @param string $capability   The capability to check (default: manage_options).
+		 * @param string $nonce_action    The nonce action to verify.
+		 * @param bool   $settings_lookup Whether to use the settings screen's authorization check.
 		 *
 		 * @return void
 		 *
 		 * @since 3.1.1
+		 * @since 4.4.0 Apply settings authorization to autocomplete requests.
 		 */
-		private static function verify_request( string $nonce_action, string $capability = 'manage_options' ): void {
-			if ( ! \current_user_can( $capability ) ) {
+		private static function verify_request( string $nonce_action, bool $settings_lookup = false ): void {
+			$authorized = $settings_lookup ? Settings_Page::can_manage_settings() : \current_user_can( 'manage_options' );
+			if ( ! $authorized ) {
 				\wp_send_json_error( \esc_html__( 'Access Denied.', 'wp-2fa' ) );
 			}
 
@@ -94,9 +102,10 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\Ajax_Helper' ) ) {
 		 * Get all users in AJAX matter and returns them
 		 *
 		 * @since 2.6.0
+		 * @since 4.4.0 Require permission to manage the policy settings.
 		 */
 		public static function get_all_users() {
-			self::verify_request( 'wp-2fa-settings-nonce' );
+			self::verify_request( 'wp-2fa-settings-nonce', true );
 
 			$term = isset( $_GET['term'] ) ? \sanitize_text_field( \wp_unslash( $_GET['term'] ) ) : null;
 
@@ -141,9 +150,10 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\Ajax_Helper' ) ) {
 		 * Get all network sites in AJAX way
 		 *
 		 * @since 2.6.0
+		 * @since 4.4.0 Require permission to manage the policy settings.
 		 */
 		public static function get_all_network_sites() {
-			self::verify_request( 'wp-2fa-settings-nonce' );
+			self::verify_request( 'wp-2fa-settings-nonce', true );
 
 			$term = isset( $_GET['term'] ) ? \sanitize_text_field( \wp_unslash( $_GET['term'] ) ) : null;
 
@@ -414,10 +424,11 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\Ajax_Helper' ) ) {
 		 * @return void
 		 *
 		 * @since 2.6.0
+		 * @since 4.4.0 Require permission to manage the policy settings.
 		 */
 		public static function get_ajax_user_roles() {
 			if ( \wp_doing_ajax() ) {
-				self::verify_request( 'wp-2fa-settings-nonce' );
+				self::verify_request( 'wp-2fa-settings-nonce', true );
 
 				$roles = array();
 

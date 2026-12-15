@@ -19,6 +19,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Policies_New' ) )
 	 * Class Settings_Page_Policies_New
 	 *
 	 * @package WP2FA\Admin\SettingsPages
+	 *
+	 * @since 4.3.0
 	 */
 	class Settings_Page_Policies_New {
 
@@ -26,6 +28,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Policies_New' ) )
 		 * Page slug constant.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const PAGE_SLUG = 'wp-2fa-policies-new';
 
@@ -166,6 +170,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Policies_New' ) )
 
 		/**
 		 * Render the policies screen.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function render() {
 			if ( ! \current_user_can( 'manage_options' ) ) {
@@ -446,6 +452,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Policies_New' ) )
 		 * Returns JSON array of { id, text } objects.
 		 *
 		 * @since 3.1.1.2
+		 * @since 4.4.0 Require the same authorization as editing policy settings.
 		 */
 		public static function ajax_search_items() {
 			$nonce = isset( $_GET['nonce'] ) ? \sanitize_text_field( \wp_unslash( $_GET['nonce'] ) ) : '';
@@ -456,7 +463,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Policies_New' ) )
 				);
 			}
 
-			if ( ! \current_user_can( 'manage_options' ) ) {
+			if ( ! Settings_Page::can_manage_settings() ) {
 				\wp_send_json_error(
 					array( 'message' => \esc_html__( 'Permission denied.', 'wp-2fa' ) ),
 					403
@@ -527,6 +534,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Policies_New' ) )
 		 * Get the global policy tabs displayed on the landing page.
 		 *
 		 * @return array
+		 *
+		 * @since 4.3.0
 		 */
 		public static function get_global_policy_tabs(): array {
 			return array(
@@ -545,6 +554,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Policies_New' ) )
 		 * Get the per-role policy tabs.
 		 *
 		 * @return array
+		 *
+		 * @since 4.3.0
 		 */
 		public static function get_role_policy_tabs(): array {
 			$excluded_roles = (array) WP2FA::get_wp2fa_setting( 'excluded_roles' );
@@ -579,6 +590,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Policies_New' ) )
 		 * Collect all policy tabs (landing + sub-pages) for rendering.
 		 *
 		 * @return array
+		 *
+		 * @since 4.3.0
 		 */
 		private static function collect_policy_tabs(): array {
 			$tabs = array(

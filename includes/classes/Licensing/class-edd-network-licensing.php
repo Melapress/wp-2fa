@@ -49,6 +49,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Network_Licensing' ) ) {
 		 * References the canonical constant in Licensing_Factory.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		const NETWORK_ACTIVATIONS_OPTION = Licensing_Factory::NETWORK_ACTIVATIONS_OPTION;
 
@@ -58,6 +60,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Network_Licensing' ) ) {
 		 * References the canonical constant in Licensing_Factory.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		const PROGRESS_TRANSIENT = Licensing_Factory::NETWORK_PROGRESS_TRANSIENT;
 
@@ -65,6 +69,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Network_Licensing' ) ) {
 		 * Number of sites to process per batch.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		const BATCH_SIZE = 5;
 
@@ -72,6 +78,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Network_Licensing' ) ) {
 		 * Progress transient TTL in seconds (5 minutes).
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		const PROGRESS_TTL = 300;
 
@@ -81,6 +89,8 @@ if ( ! class_exists( '\WP2FA\Licensing\EDD_Network_Licensing' ) ) {
 		 * References the canonical constant in Licensing_Factory.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		const ACTIVATION_FAILED_FLAG = Licensing_Factory::NETWORK_ACTIVATION_FAILED_FLAG;
 

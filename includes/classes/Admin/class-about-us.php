@@ -18,6 +18,8 @@ if ( ! class_exists( '\WP2FA\Admin\About_Us' ) ) {
 
 	/**
 	 * Handles the About Us admin page.
+	 *
+	 * @since 4.3.0
 	 */
 	class About_Us {
 

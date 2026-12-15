@@ -78,8 +78,18 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\WP_Helper' ) ) {
 		 * Site or network owning the cached role catalog.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		private static $roles_context = '';
+
+		/**
+		 * WordPress role names from each site included in the catalog.
+		 *
+		 * @var array<int,array<string,string>>
+		 * @since 4.4.0
+		 */
+		private static $site_role_names = array();
 
 		/**
 		 * Keeps the value of the multisite install of the WP.
@@ -94,6 +104,8 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\WP_Helper' ) ) {
 		 * The sites of each network asked about so far, by network ID.
 		 *
 		 * @var array<int,array>
+		 *
+		 * @since 4.3.0
 		 */
 		private static $sites = array();
 
@@ -462,6 +474,8 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\WP_Helper' ) ) {
 		 * Corner artwork for both upgrade cards, independent of banner dismissal.
 		 *
 		 * @return string Inline CSS, or an empty string outside the campaign.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function get_black_friday_ribbon_style(): string {
 			if ( '' === self::get_extra_event_banner_phase() ) {
@@ -478,6 +492,8 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\WP_Helper' ) ) {
 		 * if an administrator first returns later, and 1 December is included in full.
 		 *
 		 * @return string Phase start date, or an empty string outside the campaign.
+		 *
+		 * @since 4.3.0
 		 */
 		private static function get_extra_event_banner_phase(): string {
 			$today = \wp_date( 'Y-m-d', null, new \DateTimeZone( 'UTC' ) );
@@ -953,11 +969,14 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\WP_Helper' ) ) {
 		 * @return void
 		 *
 		 * @since 2.2.0
+		 * @since 4.4.0 Refreshes the catalog when the current site's roles change during the request.
 		 */
 		private static function set_roles() {
-			$context = self::is_multisite() ? 'network:' . \get_current_network_id() : 'site:' . \get_current_blog_id();
-			if ( empty( self::$user_roles_wp ) || self::$roles_context !== $context ) {
-				$names = \wp_roles()->get_names();
+			$blog_id = \get_current_blog_id();
+			$context = self::is_multisite() ? 'network:' . \get_current_network_id() : 'site:' . $blog_id;
+			$names   = \wp_roles()->get_names();
+			if ( empty( self::$user_roles_wp ) || self::$roles_context !== $context || $names !== ( self::$site_role_names[ $blog_id ] ?? null ) ) {
+				$site_role_names = array( $blog_id => $names );
 				if ( self::is_multisite() ) {
 					// Network policies also apply to roles registered only on a subsite.
 					$names    = array();
@@ -969,8 +988,10 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\WP_Helper' ) ) {
 						)
 					);
 					foreach ( $site_ids as $site_id ) {
-						$roles  = (int) $site_id === \get_current_blog_id() ? \wp_roles() : new \WP_Roles( (int) $site_id );
-						$names += $roles->get_names();
+						if ( ! isset( $site_role_names[ $site_id ] ) ) {
+							$site_role_names[ $site_id ] = ( new \WP_Roles( (int) $site_id ) )->get_names();
+						}
+						$names += $site_role_names[ $site_id ];
 					}
 				}
 
@@ -992,9 +1013,10 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\WP_Helper' ) ) {
 					$labels[ (string) $slug ] = 1 < $counts[ (string) $name ] ? \sprintf( '%s (%s)', $name, $slug ) : (string) $name;
 				}
 
-				self::$user_roles_wp = $labels;
-				self::$user_roles    = \array_flip( $labels );
-				self::$roles_context = $context;
+				self::$user_roles_wp   = $labels;
+				self::$user_roles      = \array_flip( $labels );
+				self::$roles_context   = $context;
+				self::$site_role_names = $site_role_names;
 			}
 		}
 

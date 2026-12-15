@@ -31,15 +31,16 @@
 	 * for them — callers should treat a missing key as "false / off".
 	 *
 	 * @param {HTMLElement} container
+	 * @param {HTMLElement|null} excluded Section saved separately.
 	 * @returns {Object}
 	 */
-	function collectFields( container ) {
+	function collectFields( container, excluded ) {
 		var data     = {};
 		var elements = container.querySelectorAll( 'input, select, textarea' );
 
 		elements.forEach( function ( el ) {
 			// Skip unnamed, disabled, and submit/button/image controls.
-			if ( ! el.name || el.disabled ) {
+			if ( ! el.name || el.disabled || ( excluded && excluded.contains( el ) ) ) {
 				return;
 			}
 			if ( el.type === 'submit' || el.type === 'button' || el.type === 'image' ) {
@@ -308,7 +309,10 @@
 			return;
 		}
 
-		var fields = collectFields( container );
+		var aiMcp = container.querySelector( '#ai-mcp-wrap' );
+		var fields = aiMcp && aiMcp.getClientRects().length
+			? collectFields( aiMcp, null )
+			: collectFields( container, aiMcp );
 
 		// Append the WordPress AJAX action identifier and the security nonce.
 		fields.action = wp2faSaveSettingsNew.action;

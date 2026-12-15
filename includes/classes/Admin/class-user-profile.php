@@ -712,13 +712,15 @@ if ( ! class_exists( '\WP2FA\Admin\User_Profile' ) ) {
 		/**
 		 * Save user profile information.
 		 *
-		 * @param array $input - The array with values to process.
+		 * @param array  $input          The array with values to process.
+		 * @param string $verified_email Email address verified in this request, or empty.
 		 *
 		 * @return void
 		 *
 		 * @since 2.7.0
+		 * @since 4.4.0 Added the verified email parameter.
 		 */
-		public static function save_user_2fa_options( $input ) {
+		public static function save_user_2fa_options( $input, string $verified_email = '' ) {
 
 			// Ensure we have the inputs we want before we process.
 			// To avoid causing issues with the rest of the user profile.
@@ -733,28 +735,18 @@ if ( ! class_exists( '\WP2FA\Admin\User_Profile' ) ) {
 			if ( isset( $input['wp-2fa-totp-authcode'] ) ) {
 				$input['wp-2fa-totp-authcode'] = trim( (string) $input['wp-2fa-totp-authcode'] );
 			}
-			// OOB recipients are committed only by the OOB code-validation handler.
-			if ( empty( $input['custom-email-address'] ) ) {
-				if ( isset( $input['email'] ) ) {
-					self::nominate_verified_email_for_user( $input['email'], $user );
-				} elseif ( isset( $input['wp_2fa_email_address'] ) && isset( $input['wp-2fa-totp-authcode'] ) && ! empty( $input['wp-2fa-totp-authcode'] ) ) {
-					self::nominate_verified_email_for_user( $input['wp_2fa_email_address'], $user );
-				}
-			} elseif ( isset( $input['custom-email-address'] ) && ! empty( $input['custom-email-address'] ) ) {
-				self::nominate_verified_email_for_user( $input['custom-email-address'], $user );
+			if ( '' !== $verified_email ) {
+				User_Helper::set_nominated_email_for_user( $verified_email, $user );
+				User_Helper::set_enabled_method_for_user( Email::METHOD_NAME, $user );
+				self::delete_expire_and_enforced_keys( $user->ID );
+				User_Helper::set_user_status( $user );
+				return;
 			}
 
 			// Check its one of our options.
 			if ( ( isset( $input['wp_2fa_enabled_methods'] ) && TOTP::METHOD_NAME === $input['wp_2fa_enabled_methods'] ) ||
-			( isset( $input['wp_2fa_enabled_methods'] ) && Email::METHOD_NAME === $input['wp_2fa_enabled_methods'] ) ||
 			( isset( $input['wp_2fa_enabled_methods'] ) && ( class_exists( '\WP2FA\Extensions\OutOfBand\Out_Of_Band', false ) && Out_Of_Band::METHOD_NAME === $input['wp_2fa_enabled_methods'] ) ) ) {
 				User_Helper::set_enabled_method_for_user( sanitize_text_field( wp_unslash( $input['wp_2fa_enabled_methods'] ) ), $user );
-				self::delete_expire_and_enforced_keys( $user->ID );
-				User_Helper::set_user_status( $user );
-			}
-
-			if ( isset( $input['wp-2fa-email-authcode'] ) && ! empty( $input['wp-2fa-email-authcode'] ) ) {
-				User_Helper::set_enabled_method_for_user( Email::METHOD_NAME, $user );
 				self::delete_expire_and_enforced_keys( $user->ID );
 				User_Helper::set_user_status( $user );
 			}
@@ -769,51 +761,6 @@ if ( ! class_exists( '\WP2FA\Admin\User_Profile' ) ) {
 					TOTP::set_user_method( $user, $totp_key );
 				}
 			}
-		}
-
-		/**
-		 * Nominate a plain-email recipient, but only when it is genuinely verified.
-		 *
-		 * The account's own address is always safe to "nominate" (set_nominated_email_for_user()
-		 * treats that as a no-op anyway). Anything else must be the exact address a just-sent,
-		 * just-validated setup code was bound to at send time, and the role's effective policy
-		 * must still allow a custom recipient at all - both are rechecked here, at the point the
-		 * address is actually persisted, rather than trusted from whatever this same request
-		 * happens to carry alongside a valid code for a user (DATA-02 bound the code to the user;
-		 * nothing previously bound the posted recipient to the code that was sent).
-		 *
-		 * @param mixed    $raw_email Posted address, unsanitised.
-		 * @param \WP_User $user      The user this submission belongs to.
-		 *
-		 * @return void
-		 *
-		 * @since 4.2.1
-		 */
-		private static function nominate_verified_email_for_user( $raw_email, $user ): void {
-			$email = \sanitize_email( $raw_email );
-
-			if ( empty( $email ) ) {
-				return;
-			}
-
-			if ( $user->user_email === $email ) {
-				User_Helper::set_nominated_email_for_user( $email, $user );
-				return;
-			}
-
-			if ( ! Settings_Utils::get_setting_role( User_Helper::get_user_role( $user ), 'specify-email_hotp' ) ) {
-				return;
-			}
-
-			$pending_key = 'wp_2fa_pending_email_recipient_' . $user->ID;
-			$pending     = \get_transient( $pending_key );
-
-			if ( false === $pending || $pending !== $email ) {
-				return;
-			}
-
-			\delete_transient( $pending_key );
-			User_Helper::set_nominated_email_for_user( $email, $user );
 		}
 
 		/**
@@ -852,7 +799,8 @@ if ( ! class_exists( '\WP2FA\Admin\User_Profile' ) ) {
 
 			$user = wp_get_current_user();
 
-			$our_errors = '';
+			$our_errors     = '';
+			$verified_email = '';
 
 			// Grab key from the $_POST.
 			if ( isset( $input['wp-2fa-totp-key'] ) ) {
@@ -874,8 +822,11 @@ if ( ! class_exists( '\WP2FA\Admin\User_Profile' ) ) {
 				$input['wp-2fa-totp-authcode'] = $raw_authcode;
 			}
 
-			// Check if we are dealing with totp or email, if totp validate and store a new secret key.
-			if ( ! empty( $input['wp-2fa-totp-authcode'] ) && ! empty( $current_key ) ) {
+			// Check the selected method before attempting to consume the submitted code.
+			$named_method = isset( $input['wp_2fa_enabled_methods'] ) ? \sanitize_text_field( (string) $input['wp_2fa_enabled_methods'] ) : '';
+			if ( '' !== $named_method && ! self::method_allowed_for( $user, $named_method ) ) {
+				$our_errors = self::method_not_allowed_message();
+			} elseif ( ! empty( $input['wp-2fa-totp-authcode'] ) && ! empty( $current_key ) ) {
 				if ( ! self::method_allowed_for( $user, TOTP::METHOD_NAME ) ) {
 					$our_errors = self::method_not_allowed_message();
 				} elseif ( ! TOTP::is_issued_setup_key( $user, $current_key ) ) {
@@ -893,17 +844,19 @@ if ( ! class_exists( '\WP2FA\Admin\User_Profile' ) ) {
 			} elseif ( ! empty( $input['wp-2fa-email-authcode'] ) ) {
 				if ( ! self::method_allowed_for( $user, Email::METHOD_NAME ) ) {
 					$our_errors = self::method_not_allowed_message();
-				} elseif ( ! Authentication::validate_token( $user, sanitize_text_field( wp_unslash( $input['wp-2fa-email-authcode'] ) ) ) ) {
-					$our_errors = \esc_html__( 'Invalid Email Authentication code.', 'wp-2fa' );
+				} else {
+					$selection = $input['wp_2fa_email_address'] ?? '';
+					$requested = '' === $selection || 'use_custom_email' === $selection ? ( $input['custom-email-address'] ?? $input['email'] ?? '' ) : '';
+					$recipient = is_string( $requested ) ? Setup_Wizard::email_setup_recipient( $user, $requested ) : '';
+					$code      = is_string( $input['wp-2fa-email-authcode'] ) ? \sanitize_text_field( $input['wp-2fa-email-authcode'] ) : '';
+					if ( '' === $recipient || ! Authentication::consume_email_code( $user, 'setup', $recipient, \wp_get_session_token(), $code ) ) {
+						$our_errors = \esc_html__( 'Invalid Email Authentication code.', 'wp-2fa' );
+					} else {
+						$verified_email = $recipient;
+					}
 				}
 			} else {
 				$our_errors = \esc_html__( 'Please enter the code to finalize the 2FA setup.', 'wp-2fa' );
-			}
-
-			// The method named alongside the code is saved too, so it is held to the same rule.
-			$named_method = isset( $input['wp_2fa_enabled_methods'] ) ? \sanitize_text_field( (string) $input['wp_2fa_enabled_methods'] ) : '';
-			if ( empty( $our_errors ) && '' !== $named_method && ! self::method_allowed_for( $user, $named_method ) ) {
-				$our_errors = self::method_not_allowed_message();
 			}
 
 			if ( ! empty( $our_errors ) ) {
@@ -914,7 +867,7 @@ if ( ! class_exists( '\WP2FA\Admin\User_Profile' ) ) {
 					)
 				);
 			} else {
-				self::save_user_2fa_options( $input );
+				self::save_user_2fa_options( $input, $verified_email );
 				// Send the response.
 				wp_send_json_success();
 			}

@@ -13,6 +13,7 @@ namespace WP2FA;
 defined( 'ABSPATH' ) || exit;
 
 use WP2FA\Methods\TOTP;
+use WP2FA\Abilities\Abilities;
 use WP2FA\Admin\About_Us;
 use WP2FA\Utils\Debugging;
 use WP2FA\Utils\Migration;
@@ -21,9 +22,9 @@ use WP2FA\Admin\Setup_Wizard;
 use WP2FA\Admin\User_Listing;
 use WP2FA\Admin\User_Notices;
 use WP2FA\Admin\User_Profile;
-use WP2FA\Admin\FlyOut\FlyOut;
 use WP2FA\Admin\Settings_Page;
 use WP2FA\Authenticator\Login;
+use WP2FA\Authenticator\Application_Passwords;
 use WP2FA\Admin\Top_Bar_Banner;
 use WP2FA\Methods\Backup_Codes;
 use WP2FA\Utils\Settings_Utils;
@@ -71,6 +72,8 @@ use WP2FA\Admin\SettingsPages\Settings_Page_White_Labeling_New;
 if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 	/**
 	 * Main WP2FA Class.
+	 *
+	 * @since 4.3.0
 	 */
 	class WP2FA {
 
@@ -179,6 +182,7 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 		 * @return void
 		 *
 		 * @since 2.6.0
+		 * @since 4.4.0 Load user notices from the bootstrapped edition before registering their callbacks.
 		 */
 		public static function init() {
 			Debugging::init();
@@ -240,6 +244,7 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 
 			// Bootstrap.
 			Core\setup();
+			Abilities::init();
 
 			// Before anything in this request can save a policy - see the method.
 			if ( \is_admin() || ( \defined( 'WP_CLI' ) && \WP_CLI ) ) {
@@ -258,8 +263,18 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 			Re_Login_2FA::init();
 
 			Shortcodes::init();
-			\add_action( 'after_setup_theme', array( User_Notices::class, 'init' ), 10 );
-			// \add_action( 'after_setup_theme', array( FlyOut::class, 'init' ), 10 );
+
+			// The notice file or its Composer classmap entry can be unavailable during an upload.
+			$notices_file = WP_2FA_INC . 'classes/Admin/class-user-notices.php';
+			if ( \is_readable( $notices_file ) ) {
+				include_once $notices_file;
+			}
+			if ( \class_exists( User_Notices::class, false ) ) {
+				\add_action( 'after_setup_theme', array( User_Notices::class, 'init' ), 10 );
+				\add_action( 'wp_ajax_dismiss_nag', array( User_Notices::class, 'dismiss_nag' ) );
+				\add_action( 'wp_ajax_wp2fa_dismiss_reconfigure_nag', array( User_Notices::class, 'dismiss_nag' ) );
+				\add_action( 'wp_logout', array( User_Notices::class, 'reset_nag' ), 10, 1 );
+			}
 			Plugin_Updated_Notice::init();
 			New_Interface_Notice::init();
 			// Temporarily hide the support notice to leave room for the Black Friday banner.
@@ -269,6 +284,7 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 
 			self::add_actions();
 
+			Endpoints::init_enrollment_guard();
 			if ( false === Settings_Utils::string_to_bool( self::get_wp2fa_general_setting( 'disable_rest' ) ) ) {
 				Endpoints::init();
 			}
@@ -379,11 +395,6 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 			\add_action( 'wp_ajax_send_backup_codes_email', array( Backup_Codes::class, 'send_backup_codes_email' ) );
 			\add_action( 'wp_ajax_regenerate_authentication_key', array( TOTP::class, 'regenerate_authentication_key' ) );
 
-			// User_Notices.
-			\add_action( 'wp_ajax_dismiss_nag', array( User_Notices::class, 'dismiss_nag' ) );
-			\add_action( 'wp_ajax_wp2fa_dismiss_reconfigure_nag', array( User_Notices::class, 'dismiss_nag' ) );
-			\add_action( 'wp_logout', array( User_Notices::class, 'reset_nag' ), 10, 1 );
-
 			// User_Profile.
 			// global $pagenow;
 			// if ( 'profile.php' === $pagenow || 'user-edit.php' === $pagenow ) {
@@ -438,10 +449,8 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 				2
 			);
 
-			// Reset password.
-			\add_action( 'lostpassword_post', array( Reset_Password::class, 'lostpassword_post' ), 20, 2 );
-			\add_action( 'login_form_lostpassword', array( Reset_Password::class, 'login_form_validate_2fa' ), 20 );
-			\add_action( Reset_Password::QUOTA_CLEANUP_HOOK, array( Reset_Password::class, 'cleanup_reset_code_quotas' ) );
+			// Reset password - "Require 2FA on password reset" is a Premium feature;
+			// the Free edition must never step into a lost-password request.
 			\add_action( \WP2FA\Authenticator\Code_Guard::SMS_SETUP_CLEANUP_HOOK, array( \WP2FA\Authenticator\Code_Guard::class, 'cleanup_setup_sms_quotas' ) );
 			// \add_action( 'wp_loaded', array( Reset_Password::class, 'login_form_validate_2fa' ) );.
 
@@ -453,8 +462,9 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 			\add_action( 'set_logged_in_cookie', array( Login::class, 'collect_auth_cookie_tokens' ) );
 
 			// Run only after the core wp_authenticate_username_password() check.
-			\add_filter( 'authenticate', array( Login::class, 'filter_authenticate' ), 50 );
-			\add_action( 'wp_authenticate_application_password_errors', array( Login::class, 'check_application_password_errors' ), 10, 2 );
+			\add_filter( 'authenticate', array( Login::class, 'filter_authenticate' ), 50, 3 );
+			// Who can use application passwords: the "Allow application passwords" setting.
+			Application_Passwords::init();
 			\add_filter( 'wp_authenticate_user', array( Login::class, 'run_authentication_check' ), 10, 2 );
 
 			// Re-create Wordfence Login Security enrolments as their owners log in.
@@ -477,9 +487,11 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 			// User is removed from multisite.
 			\add_action( 'remove_user_from_blog', array( User_Helper::class, 'remove_global_settings_hash_for_user' ) );
 
-			// Block users from admin if needed.
-			$user_block_hook = is_admin() || is_network_admin() ? 'init' : 'wp';
-			\add_action( $user_block_hook, array( __CLASS__, 'block_unconfigured_users_from_admin' ), 10 );
+			if ( \is_admin() ) {
+				\add_action( 'init', array( __CLASS__, 'restrict_admin_to_enrollment' ), 10 );
+			} else {
+				\add_action( 'wp', array( __CLASS__, 'block_unconfigured_users_from_admin' ), 10 );
+			}
 
 			// Help & Contact Us.
 			\add_action( WP_2FA_PREFIX . 'after_admin_menu_created', array( Docs_And_Support::class, 'add_extra_menu_item' ) );
@@ -507,6 +519,11 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 			\add_action( WP_2FA_PREFIX . 'user_authenticated', array( __CLASS__, 'clear_user_after_login' ), 10, 1 );
 
 			\add_filter( 'mepr-auto-login', array( Login::class, 'mepr_login' ) );
+
+			// Paid Memberships Pro signs a new member in mid-checkout, before the order exists (#38543).
+			\add_action( 'user_register', array( Login::class, 'remember_registered_user' ), 10, 1 );
+			\add_action( 'pmpro_checkout_before_user_auth', array( Login::class, 'pmpro_checkout_sign_on' ), 10, 1 );
+			\add_action( 'pmpro_added_order', array( Login::class, 'remember_pmpro_checkout_order' ) );
 		}
 
 		/**
@@ -1120,6 +1137,8 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 			 * 3rd party plugins could change the mail strings, or provide their own.
 			 *
 			 * @param array $replacements - The array with all the currently supported strings.
+			 *
+			 * @since 4.3.0
 			 */
 			$replacements = \apply_filters(
 				WP_2FA_PREFIX . 'replacement_wizard_strings',
@@ -1161,32 +1180,69 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 
 			/*
 			 * Only a REST request WordPress is actually serving. This also used to
-			 * accept a rest_route query argument or a /wp-json/ path by themselves,
-			 * and neither proves anything: a REST request is served and ended in
-			 * parse_request, before the 'wp' hook this runs on for the front end, and
-			 * never reaches the admin, where this runs on 'init'. So the markers only
-			 * ever matched ordinary pages - /wp-admin/?rest_route=x was the dashboard,
-			 * minus the requirement to set 2FA up first.
+			 * accept a rest_route query argument or a /wp-json/ path by themselves.
+			 * WordPress serves REST in parse_request, before the 'wp' hook that
+			 * redirects front-end navigation to enrollment.
 			 */
 			return \function_exists( 'wp_is_serving_rest_request' ) && \wp_is_serving_rest_request();
 		}
 
-		public static function block_unconfigured_users_from_admin() {
+		/**
+		 * Check account locks and enrollment before admin handlers run.
+		 *
+		 * @return void
+		 *
+		 * @since 4.4.0
+		 */
+		public static function restrict_admin_to_enrollment(): void {
 			global $pagenow;
 
-			/*
-			 * This sends the browser to the setup screen, which only means anything to a
-			 * browser. It used to run on every request carrying a signed-in user, so a
-			 * management service, a cron job or anything else calling in non-interactively
-			 * as a user who still owed their 2FA setup had its reply replaced by a 302 to
-			 * a WordPress screen. The caller was expecting JSON and got a redirect, which
-			 * is how a perfectly connected site came to report itself disconnected.
-			 *
-			 * Nothing is being let through here: no request gains any access it did not
-			 * already have, and the account is still required to configure 2FA the next
-			 * time a person actually visits the site. What stops is corrupting replies
-			 * that were never going to be read by a browser.
-			 */
+			if ( \wp_doing_cron() || ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+				return;
+			}
+
+			$user  = \wp_get_current_user();
+			$error = User_Helper::get_request_access_error( $user );
+			if ( null === $error ) {
+				return;
+			}
+
+			\nocache_headers();
+			$locked = 'account_locked' === $error->get_error_code();
+			if ( \wp_doing_ajax() ) {
+				if ( self::action_check( $locked ) ) {
+					return;
+				}
+
+				\wp_send_json_error( $error, 403 );
+			}
+
+			$method = $_SERVER['REQUEST_METHOD'] ?? '';
+			if ( $locked || ! in_array( $method, array( 'GET', 'HEAD' ), true ) || 'admin-post.php' === $pagenow ) {
+				\wp_die( $error, '', array( 'response' => 403 ) );
+			}
+
+			// Only the user's own profile screen may load to render the wizard.
+			// In particular, admin.php can dispatch an action or a plugin page on a GET.
+			if ( 'profile.php' === $pagenow && 'wp-2fa-setup' === ( $_GET['show'] ?? '' ) && ! isset( $_REQUEST['action'] ) && ! isset( $_GET['page'] ) && ! isset( $_GET['user_id'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Routing check only.
+				return;
+			}
+
+			$role = User_Helper::get_user_role( $user );
+			$url  = 'yes' === Settings_Utils::get_setting_role( $role, 'create-custom-user-page' ) ? Settings::get_custom_page_link( $user ) : '';
+			\wp_safe_redirect( $url ?: Settings::get_setup_page_link() );
+			exit;
+		}
+
+		/**
+		 * Send browser requests on the front end to the enrollment screen.
+		 *
+		 * @return void
+		 *
+		 * @since 3.1.1
+		 * @since 4.4.0 Admin enforcement runs separately.
+		 */
+		public static function block_unconfigured_users_from_admin() {
 			if ( self::is_non_interactive_request() ) {
 				return;
 			}
@@ -1227,7 +1283,10 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 				$is_user_instantly_enforced = User_Helper::get_user_enforced_instantly();
 				$grace_period_expiry_time   = (int) User_Helper::get_user_expiry_date();
 				$time_now                   = time();
-				if ( $is_user_instantly_enforced && ! empty( $grace_period_expiry_time ) && $grace_period_expiry_time < $time_now && ! User_Helper::is_excluded( $user->ID ) ) {
+				if ( $is_user_instantly_enforced && ! empty( $grace_period_expiry_time ) && $grace_period_expiry_time <= $time_now && ! User_Helper::is_excluded( $user->ID ) ) {
+					if ( Login::defer_pmpro_setup( $user ) ) {
+						return;
+					}
 
 					$has_cap = true;
 					if ( class_exists( 'WooCommerce', false ) ) {
@@ -1242,23 +1301,6 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 								$has_cap = true;
 								break;
 							}
-						}
-					}
-
-					/**
-					 * We should only allow:
-					 * - 2FA setup wizard in the administration
-					 * - custom 2FA page if enabled and created
-					 * - AJAX requests originating from these 2FA setup UIs
-					 */
-					if ( \wp_doing_ajax() && isset( $_REQUEST['action'] ) && self::action_check() ) {
-						return;
-					}
-
-					if ( \is_admin() || \is_network_admin() ) {
-						$allowed_admin_page = 'profile.php';
-						if ( $pagenow === $allowed_admin_page && ( isset( $_GET['show'] ) && 'wp-2fa-setup' === $_GET['show'] ) ) {
-							return;
 						}
 					}
 
@@ -1530,25 +1572,36 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 		}
 
 		/**
-		 * Checks the action parameter against given list of actions
+		 * Allow logout and, for accounts that can still enroll, setup requests.
+		 *
+		 * @param bool $locked Whether the account requires an administrator to unlock it.
 		 *
 		 * @return bool
 		 *
 		 * @since 2.0.0
+		 * @since 4.4.0 Limit locked accounts to logout actions.
 		 */
-		private static function action_check() {
-			if ( ! isset( $_REQUEST['action'] ) ) {
+		private static function action_check( bool $locked ) {
+			if ( ! isset( $_REQUEST['action'] ) || ! is_string( $_REQUEST['action'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Each allowed handler retains its own authorization checks.
 				return false;
 			}
+
+			$action  = \wp_unslash( $_REQUEST['action'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Match the exact action WordPress will dispatch.
+			$logouts = array( 'custom_ajax_logout', 'wp2fa_logout_account' );
+			if ( $locked ) {
+				return in_array( $action, $logouts, true );
+			}
+
 			$actions_array = array(
 				'send_authentication_setup_email',
 				'validate_authcode_via_ajax',
-				'heartbeat',
 				'regenerate_authentication_key',
 				'send_backup_codes_email',
-				'register_user_twilio',
-				'register_user_clickatell',
-				'wp2fa_logout_account',
+				'wp2fa_run_ajax_generate_json',
+				'wp2fa_dismiss_required_intro',
+				'wp2fa_profile_register',
+				'wp2fa_profile_response',
+				'rest-nonce',
 			);
 
 			/**
@@ -1558,9 +1611,7 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 			 *
 			 * @since 2.0.0
 			 */
-			$actions_array = \apply_filters( WP_2FA_PREFIX . 'actions_check', $actions_array );
-
-			$action = \sanitize_text_field( wp_unslash( $_REQUEST['action'] ) );
+			$actions_array = \apply_filters( WP_2FA_PREFIX . 'actions_check', array_merge( $actions_array, $logouts ) );
 
 			return in_array( $action, $actions_array, true );
 		}
@@ -1607,8 +1658,9 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 		 * @return array The settings array, potentially with default methods added.
 		 *
 		 * @since 4.0.0
+		 * @since 4.4.0 Exposed for policy-write validation before confirmation.
 		 */
-		private static function ensure_primary_method_in_settings( array $settings ): array {
+		public static function ensure_primary_method_in_settings( array $settings ): array {
 			$providers = Settings::get_providers();
 
 			if ( empty( $providers ) ) {
@@ -1918,9 +1970,9 @@ if ( ! class_exists( '\WP2FA\WP2FA' ) ) {
 
 
 		/**
-		 * Remove the user meta related with the code has been sent to the user.
-		 * That is so we can lower the security by giving the option not to resend codes, so eventual brute force could succeed.
-		 * The setting name - brute_force_disable
+		 * Clears the code dispatch marker after a successful sign-in.
+		 *
+		 * @param \WP_User|null $user The user signing in.
 		 *
 		 * @return void
 		 *

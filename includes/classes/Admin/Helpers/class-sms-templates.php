@@ -28,6 +28,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 if ( ! class_exists( '\WP2FA\Admin\Helpers\SMS_Templates' ) ) {
 	/**
 	 * Responsible for the SMS templates.
+	 *
+	 * @since 4.3.0
 	 */
 	class SMS_Templates {
 
@@ -35,6 +37,8 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\SMS_Templates' ) ) {
 		 * Local static cache for SMS template settings.
 		 *
 		 * @var array
+		 *
+		 * @since 4.3.0
 		 */
 		protected static $wp_2fa_sms_templates = null;
 

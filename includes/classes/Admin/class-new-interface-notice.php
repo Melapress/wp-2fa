@@ -32,6 +32,8 @@ if ( ! class_exists( '\WP2FA\Admin\New_Interface_Notice' ) ) {
 		 * Option name used to flag that the dialog should be shown.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const SHOW_DIALOG_OPTION = 'show-new-interface-dialog';
 
@@ -39,6 +41,8 @@ if ( ! class_exists( '\WP2FA\Admin\New_Interface_Notice' ) ) {
 		 * Option name used to flag that the persistent banner should be shown.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const SHOW_BANNER_OPTION = 'show-new-interface-banner';
 

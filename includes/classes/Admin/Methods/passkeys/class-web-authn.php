@@ -50,6 +50,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 		 * Relying Party parameters
 		 *
 		 * @var string $rp_name Relying party name.
+		 *
+		 * @since 4.3.0
 		 */
 		private $rp_name;
 		private $rp_id;
@@ -107,6 +109,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 		 * @param array|null $cert_file_extensions Certificate file extensions to look for.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public function add_root_certificates( $path, $cert_file_extensions = null ) {
 			if ( ! \is_array( $this->ca_files ) ) {
@@ -133,6 +137,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 		 * @param array $hashes Hashes to add.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public function add_android_key_hashes( $hashes ) {
 			if ( ! \is_array( $this->android_key_hashes ) ) {
@@ -147,11 +153,11 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 		}
 
 		/**
-		 * Create a new challenge
+		 * Returns the current challenge.
 		 *
-		 * @param int $length Length of the challenge.
+		 * @return Byte_Buffer|null The challenge, or null before one is generated.
 		 *
-		 * @return Byte_Buffer Challenge.
+		 * @since 4.3.0
 		 */
 		public function get_challenge() {
 			return $this->challenge;
@@ -170,6 +176,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 		 * @param array       $exclude_credential_ids  Exclude credential IDs.
 		 *
 		 * @return \stdClass Create arguments.
+		 *
+		 * @since 4.3.0
 		 */
 		public function get_create_args( $user_id, $user_name, $user_display_name, $timeout = 20, $require_resident_key = false, $require_user_verification = false, $cross_platform_attachment = null, $exclude_credential_ids = array() ) {
 			$args             = new \stdClass();
@@ -282,6 +290,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 		 * @param bool|string $require_user_verification    Require user verification.
 		 *
 		 * @return \stdClass Get arguments.
+		 *
+		 * @since 4.3.0
 		 */
 		public function get_get_args( $credential_ids = array(), $timeout = 20, $allow_usb = true, $allow_nfc = true, $allow_ble = true, $allow_hybrid = true, $allow_internal = true, $require_user_verification = false ) {
 
@@ -338,6 +348,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 		 * Get signature counter
 		 *
 		 * @return int|null Signature counter.
+		 *
+		 * @since 4.3.0
 		 */
 		public function get_signature_counter() {
 			return \is_int( $this->signature_counter ) ? $this->signature_counter : null;
@@ -455,18 +467,20 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 		/**
 		 * Process a get() response.
 		 *
-		 * @param string      $client_data_json          - The client data JSON.
-		 * @param string      $authenticator_data        - The authenticator data.
-		 * @param string      $signature                 - The signature.
-		 * @param string      $credential_public_key     - The credential public key.
-		 * @param Byte_Buffer $challenge                 - The challenge.
-		 * @param int|null    $prev_signature_cnt        - The previous signature counter.
-		 * @param bool        $require_user_verification - Whether user verification is required.
-		 * @param bool        $require_user_present      - Whether user presence is required.
+		 * @param string             $client_data_json          - The client data JSON.
+		 * @param string             $authenticator_data        - The authenticator data.
+		 * @param string             $signature                 - The signature.
+		 * @param string             $credential_public_key     - The credential public key.
+		 * @param Byte_Buffer|string $challenge                 - The challenge.
+		 * @param int|null           $prev_signature_cnt        - The previous signature counter.
+		 * @param bool               $require_user_verification - Whether user verification is required.
+		 * @param bool               $require_user_present      - Whether user presence is required.
 		 *
-		 * @return array The result of the get() process.
+		 * @return true If the assertion passes validation.
 		 *
 		 * @throws Web_Authn_Exception If validation fails.
+		 *
+		 * @since 4.3.0
 		 */
 		public function process_get( $client_data_json, $authenticator_data, $signature, $credential_public_key, $challenge, $prev_signature_cnt = null, $require_user_verification = false, $require_user_present = true ) {
 			$authenticator_obj = new Authenticator_Data( $authenticator_data );
@@ -566,6 +580,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 		 * @param mixed $origin Untrusted client-data origin.
 		 *
 		 * @return bool True if origin is valid, false otherwise.
+		 *
+		 * @since 4.3.0
 		 */
 		private function _check_origin( $origin ) {
 			if ( ! \is_string( $origin ) ) {
@@ -619,6 +635,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 		 * @param string $origin Origin.
 		 *
 		 * @return bool True if key hash is valid, false otherwise.
+		 *
+		 * @since 4.3.0
 		 */
 		private function _check_android_key_hashes( $origin ) {
 			$parts = explode( 'android:apk-key-hash:', $origin );
@@ -634,6 +652,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 		 * @param int $length Length of the challenge.
 		 *
 		 * @return Byte_Buffer Challenge.
+		 *
+		 * @since 4.3.0
 		 */
 		private function _create_challenge( $length = 32 ) {
 			if ( ! $this->challenge ) {
@@ -652,14 +672,52 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 		 * @return bool True if signature is valid, false otherwise.
 		 *
 		 * @throws Web_Authn_Exception If public key is invalid.
+		 *
+		 * @since 4.3.0
+		 * @since 4.4.0 Share public key loading with enrollment checks.
 		 */
 		private function _verify_signature( $data_to_verify, $signature, $credential_public_key ) {
+			$public_key = self::load_verification_key( $credential_public_key );
+			if ( null === $public_key ) {
+				throw new Web_Authn_Exception( 'public key invalid', Web_Authn_Exception::INVALID_PUBLIC_KEY );
+			}
 
-			// Use Sodium to verify EdDSA 25519 as its not yet supported by openssl.
-			if ( \function_exists( 'sodium_crypto_sign_verify_detached' ) && ! \in_array( 'ed25519', \openssl_get_curve_names(), true ) ) {
-				$pk_parts = array();
+			if ( is_string( $public_key ) ) {
+				return \sodium_crypto_sign_verify_detached( $signature, $data_to_verify, $public_key );
+			}
+
+			return \openssl_verify( $data_to_verify, $signature, $public_key, OPENSSL_ALGO_SHA256 ) === 1;
+		}
+
+		/**
+		 * Whether a stored public key can be loaded for signature verification.
+		 *
+		 * @param mixed $credential_public_key Stored public key.
+		 * @return bool
+		 *
+		 * @since 4.4.0
+		 */
+		public static function has_verification_key( $credential_public_key ): bool {
+			return null !== self::load_verification_key( $credential_public_key );
+		}
+
+		/**
+		 * Load a PEM public key using the same formats accepted during sign-in.
+		 *
+		 * @param mixed $credential_public_key Stored public key.
+		 * @return \OpenSSLAsymmetricKey|resource|string|null OpenSSL key, raw Sodium verification key, or null.
+		 *
+		 * @since 4.4.0
+		 */
+		private static function load_verification_key( $credential_public_key ) {
+			if ( ! is_string( $credential_public_key ) || 0 !== strpos( ltrim( $credential_public_key ), '-----BEGIN ' ) || ! \function_exists( 'openssl_pkey_get_public' ) ) {
+				return null;
+			}
+
+			// Ed25519 verifies without the SHA-256 digest used for EC and RSA.
+			if ( \function_exists( 'sodium_crypto_sign_verify_detached' ) ) {
 				if ( \preg_match( '/BEGIN PUBLIC KEY\-+(?:\s|\n|\r)+([^\-]+)(?:\s|\n|\r)*\-+END PUBLIC KEY/i', $credential_public_key, $pk_parts ) ) {
-					$raw_pk = \base64_decode( $pk_parts[1] );
+					$raw_pk = \base64_decode( $pk_parts[1], true );
 
 					// 30        = der sequence
 					// 2a        = length 42 byte
@@ -675,26 +733,26 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 					$okp_prefix = "\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00";
 
 					if ( $raw_pk && \strlen( $raw_pk ) === 44 && \substr( $raw_pk, 0, \strlen( $okp_prefix ) ) === $okp_prefix ) {
-						$public_key_x_curve = \substr( $raw_pk, \strlen( $okp_prefix ) );
-
-						return \sodium_crypto_sign_verify_detached( $signature, $data_to_verify, $public_key_x_curve );
+						return \substr( $raw_pk, \strlen( $okp_prefix ) );
 					}
 				}
 			}
 
-			// Verify with openSSL.
 			$public_key = \openssl_pkey_get_public( $credential_public_key );
 			if ( false === $public_key ) {
-				throw new Web_Authn_Exception( 'public key invalid', Web_Authn_Exception::INVALID_PUBLIC_KEY );
+				return null;
 			}
 
-			return \openssl_verify( $data_to_verify, $signature, $public_key, OPENSSL_ALGO_SHA256 ) === 1;
+			$details = \openssl_pkey_get_details( $public_key );
+			return in_array( $details['type'] ?? null, array( OPENSSL_KEYTYPE_EC, OPENSSL_KEYTYPE_RSA ), true ) ? $public_key : null;
 		}
 
 		/**
 		 * Get relying party ID
 		 *
 		 * @return string Relying party ID.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function get_relying_party_id() {
 			$site_url   = \get_option( 'siteurl' );
@@ -712,6 +770,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 		 * @param string $credential_id Base64url encoded credential ID.
 		 *
 		 * @return string Raw credential ID.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function get_raw_credential_id( string $credential_id ): string {
 			return base64_encode( self::base64url_decode( $credential_id ) );
@@ -723,6 +783,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 		 * @param string $string Base64url encoded string.
 		 *
 		 * @return string Decoded string.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function base64url_decode( string $string ): string {
 			return base64_decode( strtr( $string, '-_', '+/' ) . str_repeat( '=', 3 - ( 3 + strlen( $string ) ) % 4 ) );
@@ -734,6 +796,8 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Web_Authn' ) ) {
 		 * @param string|null $bin_aaguid Binary AAGUID.
 		 *
 		 * @return string Formatted hex AAGUID.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function convert_aaguid_to_hex( ?string $bin_aaguid ) {
 			$hex_aaguid = bin2hex( $bin_aaguid );

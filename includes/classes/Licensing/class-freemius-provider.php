@@ -57,6 +57,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Freemius_Provider' ) ) {
 		 * Timestamp of the last conclusive "licensed" answer from the SDK.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const FS_LAST_VALID_OPTION = 'wp2fa_fs_license_last_valid';
 
@@ -65,6 +67,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Freemius_Provider' ) ) {
 		 * otherwise. Same reasoning, and the same window, as the EDD provider.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		public const CHECK_GRACE_PERIOD = 7 * DAY_IN_SECONDS;
 
@@ -72,6 +76,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Freemius_Provider' ) ) {
 		 * How soon to retry after an inconclusive sync.
 		 *
 		 * @var int
+		 *
+		 * @since 4.3.0
 		 */
 		public const CHECK_RETRY_INTERVAL = HOUR_IN_SECONDS;
 
@@ -341,7 +347,7 @@ if ( ! class_exists( '\WP2FA\Licensing\Freemius_Provider' ) ) {
 		 *
 		 * @return bool True if it's a trial, false otherwise.
 		 *
-		 * @since 4.3.0
+		 * @since 4.4.0
 		 */
 		public static function is_free(): bool {
 			if ( ! self::is_available() ) {
@@ -803,6 +809,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Freemius_Provider' ) ) {
 		 * This returns the Freemius instance for Melapress Login Security.
 		 *
 		 * @return mixed|null Freemius instance or null when unavailable.
+		 *
+		 * @since 4.3.0
 		 */
 		private static function plugin_freemius() {
 			if ( ! self::is_available() ) {
@@ -880,6 +888,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Freemius_Provider' ) ) {
 		 * Get Freemius SDK file path.
 		 *
 		 * @return string
+		 *
+		 * @since 4.3.0
 		 */
 		private static function get_freemius_path(): string {
 			return Licensing_Factory::PLUGIN_PATH . DIRECTORY_SEPARATOR . implode(
@@ -900,6 +910,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Freemius_Provider' ) ) {
 		 * Function is intended for quick check during initial stages of plugin bootstrap, especially on front-end.
 		 *
 		 * @return boolean
+		 *
+		 * @since 4.3.0
 		 */
 		public static function is_premium_freemius() {
 			return 'yes' === get_option( self::FS_WP2FAP_OPTION );
@@ -931,6 +943,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Freemius_Provider' ) ) {
 		 * It might be also called by WP2FA\Freemius\Freemius_Helper::maybe_sync_premium_license() if the transient is not set or valid.
 		 *
 		 * @see WP2FA\Freemius\Freemius_Helper::maybe_sync_premium_license()
+		 *
+		 * @since 4.3.0
 		 */
 		public static function sync_premium_license() {
 			$option_name = self::FS_WP2FAP_OPTION;
@@ -1206,6 +1220,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Freemius_Provider' ) ) {
 		 * @param string $error - Error Message.
 		 *
 		 * @return string
+		 *
+		 * @since 4.3.0
 		 */
 		public static function limited_license_activation_error( $error ) {
 			$site_count = null;

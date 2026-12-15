@@ -405,7 +405,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Passkeys' ) ) {
 		 * @since 2.0.0
 		 */
 		public static function validate_and_sanitize( $input ) {
-			Debugging::log( 'The following settings will be processed (Passkeys): ' . "\n" . \wp_json_encode( $input ) );
+			Debugging::log( 'Validating WP 2FA Passkeys settings.' );
 
 			/*
 			 * Adds the ability to check the referer and act accordingly.
@@ -550,7 +550,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Passkeys' ) ) {
 			// WordPress saves the option to the database, but we still need to do some work when the settings are saved.
 			WP2FA::update_plugin_settings( $settings );
 
-			Debugging::log( 'The following settings are being saved (Passkeys): ' . "\n" . \wp_json_encode( $output ) );
+			Debugging::log( 'Prepared WP 2FA Passkeys settings.' );
 
 			// We have overridden any defaults by now so can clear this.
 			// Unless it is not Wizard process in which case we will leave that as is for now.

@@ -15,9 +15,12 @@
 
 	// Unicode-safe regex: letters (any language), digits, dash, underscore, space.
 	var VALID_NAME_PATTERN = /^[\p{L}\p{N}\-_ ]+$/u;
+	var SAVE_TIMEOUT_MS = 30000;
+	var LOCKED_MODAL_SELECTOR = '[aria-busy="true"], [data-wp2fa-passkey-reload-required]';
 
 	var overlay = null;
 	var activeCleanup = null;
+	var retryName = '';
 
 	/* ------------------------------------------------------------------ */
 	/*  Helpers                                                           */
@@ -38,7 +41,7 @@
 
 		// Attach the overlay-click-to-close handler once, not per modal open.
 		overlay.addEventListener( 'click', function ( e ) {
-			if ( e.target === overlay ) {
+			if ( e.target === overlay && ! overlay.querySelector( LOCKED_MODAL_SELECTOR ) ) {
 				hideModal();
 			}
 		} );
@@ -88,7 +91,9 @@
 			// Escape key closes.
 			if ( e.key === 'Escape' ) {
 				e.preventDefault();
-				hideModal();
+				if ( ! container.querySelector( LOCKED_MODAL_SELECTOR ) ) {
+					hideModal();
+				}
 				return;
 			}
 
@@ -100,6 +105,7 @@
 				'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 			);
 			if ( ! focusable.length ) {
+				e.preventDefault();
 				return;
 			}
 
@@ -213,15 +219,14 @@
 	}
 
 	/* ------------------------------------------------------------------ */
-	/*  Success / Name prompt modal                                        */
+	/*  Passkey naming and save                                            */
 	/* ------------------------------------------------------------------ */
 
 	/**
-	 * Open the "Passkey Added!" modal and return a Promise that resolves
-	 * with the passkey name.
+	 * Collect the optional name and leave the dialog visible while it saves.
 	 *
-	 * This function is exposed globally as window.wp2faOpenPasskeyPrompt
-	 * so the existing user-profile.js and user-profile-ajax.js can call it.
+	 * @return {Promise<string>} The requested name, or an empty string for the default.
+	 * @since 4.4.0
 	 */
 	function openPrompt() {
 		return new Promise( function ( resolve ) {
@@ -231,8 +236,8 @@
 			var data = wp2faPasskeys;
 
 			showModal( tmpl( {
-				title:       data.successTitle,
-				description: data.successDescription,
+				title:       data.nameTitle,
+				description: data.nameDescription,
 				placeholder: data.namePlaceholder,
 				submitLabel: data.submitLabel,
 			} ) );
@@ -240,18 +245,19 @@
 			var nameInput = document.getElementById( 'wp2fa-passkey-name-input' );
 			var nameError = document.getElementById( 'wp2fa-passkey-name-error' );
 			var nameSubmit = document.getElementById( 'wp2fa-passkey-name-submit' );
+			var dialog = document.getElementById( 'wp2fa-passkey-success-dialog' );
+			var closeButtons = dialog.querySelectorAll( '[data-wp2fa-passkey-close]' );
 
 			if ( nameInput ) {
+				nameInput.value = retryName;
 				nameInput.focus();
 			}
 
 			// Bind close buttons – resolve empty to use auto-generated name.
-			getOverlay().querySelectorAll( '[data-wp2fa-passkey-close]' ).forEach( function ( btn ) {
+			closeButtons.forEach( function ( btn ) {
 				btn.addEventListener( 'click', function ( e ) {
 					e.preventDefault();
-					cleanup();
-					hideModal();
-					resolve( '' );
+					submitName( '' );
 				} );
 			} );
 
@@ -282,8 +288,19 @@
 					return;
 				}
 
+				submitName( value );
+			}
+
+			function submitName( value ) {
 				cleanup();
-				hideModal();
+				dialog.setAttribute( 'aria-busy', 'true' );
+				nameInput.disabled = true;
+				nameSubmit.disabled = true;
+				nameSubmit.textContent = data.savingLabel;
+				closeButtons.forEach( function ( btn ) {
+					btn.disabled = true;
+				} );
+				dialog.focus();
 				resolve( value );
 			}
 
@@ -318,6 +335,68 @@
 				} );
 			}
 		} );
+	}
+
+	/**
+	 * Save the named passkey within a bounded wait.
+	 *
+	 * @param {Function} save Receives the name and abort signal. Returns null on
+	 *                        success or a message on a definite rejection.
+	 * @since 4.4.0
+	 */
+	async function savePasskey( save ) {
+		var name = await openPrompt();
+		var controller = typeof AbortController === 'function' ? new AbortController() : null;
+		var timer;
+		var deadline = new Promise( function ( resolve, reject ) {
+			timer = window.setTimeout( function () {
+				if ( controller ) {
+					controller.abort();
+				}
+				reject( new Error() );
+			}, SAVE_TIMEOUT_MS );
+		} );
+
+		var errorMessage;
+		try {
+			errorMessage = await Promise.race( [ save( name, controller ? controller.signal : undefined ), deadline ] );
+		} catch ( error ) {
+			showUnconfirmedSave();
+			return;
+		} finally {
+			window.clearTimeout( timer );
+		}
+
+		if ( null === errorMessage ) {
+			window.location.reload();
+			return;
+		}
+
+		retryName = name;
+		hideModal();
+		openSetupModal();
+		showSetupError( ( errorMessage || wp2faPasskeys.saveError ) + ' ' + wp2faPasskeys.saveRetry );
+	}
+
+	/**
+	 * Require a fresh profile view when the save outcome could not be confirmed.
+	 *
+	 * @since 4.4.0
+	 */
+	function showUnconfirmedSave() {
+		var dialog = document.getElementById( 'wp2fa-passkey-success-dialog' );
+		var error = document.getElementById( 'wp2fa-passkey-name-error' );
+		var reload = document.getElementById( 'wp2fa-passkey-name-submit' );
+
+		dialog.removeAttribute( 'aria-busy' );
+		dialog.setAttribute( 'data-wp2fa-passkey-reload-required', '' );
+		error.textContent = wp2faPasskeys.saveUnconfirmed;
+		reload.textContent = wp2faPasskeys.reloadLabel;
+		reload.disabled = false;
+		reload.addEventListener( 'click', function () {
+			window.location.reload();
+		}, { once: true } );
+		reload.focus();
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -464,8 +543,51 @@
 	/*  Public API                                                         */
 	/* ------------------------------------------------------------------ */
 
-	window.wp2faOpenPasskeyPrompt = openPrompt;
+	/**
+	 * Update a passkey from the profile table and show any error near the controls.
+	 *
+	 * @param {HTMLButtonElement} button The profile action button.
+	 * @param {Function} update The request that updates the passkey.
+	 * @since 4.4.0
+	 */
+	async function updatePasskey( button, update ) {
+		var section = button.closest( '.wp-2fa-admin' );
+		var notice = section && section.querySelector( '[data-wp2fa-passkey-action-error]' );
+		if ( notice ) {
+			notice.hidden = true;
+		}
+		button.disabled = true;
+
+		try {
+			await update();
+			window.location.reload();
+		} catch ( error ) {
+			if ( notice ) {
+				notice.hidden = false;
+				notice.querySelector( 'p' ).textContent = error && typeof error.message === 'string' && error.message
+					? error.message
+					: notice.dataset.fallback;
+
+				// A repeated toggle from a stale row could undo someone else's change.
+				var reloadButton = notice.querySelector( 'button' );
+				var conflict = error && ( error.status === 409 || ( error.data && error.data.status === 409 ) );
+				reloadButton.hidden = ! conflict;
+				if ( conflict ) {
+					reloadButton.onclick = function () {
+						window.location.reload();
+					};
+					reloadButton.focus();
+					return;
+				}
+			}
+			button.disabled = false;
+			button.focus();
+		}
+	}
+
+	window.wp2faSavePasskey = savePasskey;
 	window.wp2faShowPasskeySetupError = showSetupError;
 	window.wp2faHidePasskeyModal = hideModal;
 	window.wp2faOpenPasskeySetup = openSetupModal;
+	window.wp2faUpdatePasskey = updatePasskey;
 } )();

@@ -238,7 +238,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_White_Label' ) ) 
 			// After the filter: what the plan does not include stays as stored.
 			$output = White_Label::keep_business_only_settings( $output );
 
-			Debugging::log( 'The following settings are being saved (White Label): ' . "\n" . wp_json_encode( $output ) );
+			Debugging::log( 'Prepared WP 2FA White Label settings.' );
 
 			return $output;
 		}
@@ -280,7 +280,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_White_Label' ) ) 
 				return;
 			}
 
-			Debugging::log( 'The following settings will be processed (White Label): ' . "\n" . wp_json_encode( $input ) );
+			Debugging::log( 'Validating WP 2FA White Label settings.' );
 
 			$output = array();
 
@@ -464,7 +464,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_White_Label' ) ) 
 			// After the filter: what the plan does not include stays as stored.
 			$output = White_Label::keep_business_only_settings( $output );
 
-			Debugging::log( 'The following settings are being saved (White Label): ' . "\n" . wp_json_encode( $output ) );
+			Debugging::log( 'Prepared WP 2FA White Label settings.' );
 
 			return $output;
 		}
@@ -606,6 +606,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_White_Label' ) ) 
 					<?php
 					/**
 					 * Gives the ability for the 3rd party extensions to add additional white label settings
+					 *
+					 * @since 4.3.0
 					 */
 					do_action( WP_2FA_PREFIX . 'white_labeling_settings_page_after_code_page' );
 					?>
@@ -645,6 +647,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_White_Label' ) ) 
 		 *
 		 * @param string $requested_slide - The slide.
 		 *
+		 * @param bool $media_buttons Whether to show the media buttons.
 		 * @return void
 		 *
 		 * @since 2.8.1

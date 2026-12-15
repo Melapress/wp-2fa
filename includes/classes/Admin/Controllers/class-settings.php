@@ -453,6 +453,7 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\Settings' ) ) {
 		 * @return array
 		 *
 		 * @since 2.2.0
+		 * @since 4.4.0 Updates cached provider lists when roles are added or removed during the request.
 		 */
 		public static function get_all_roles_providers() {
 			if ( self::is_using_fallback_providers() ) {
@@ -472,11 +473,13 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\Settings' ) ) {
 				return $answer;
 			}
 
-			if ( empty( self::$all_providers_for_roles ) ) {
-				$roles     = WP_Helper::get_roles();
+			$roles                         = WP_Helper::get_roles_wp();
+			self::$all_providers_for_roles = array_intersect_key( self::$all_providers_for_roles, $roles );
+			$new_roles                     = array_diff_key( $roles, self::$all_providers_for_roles );
+			if ( $new_roles ) {
 				$providers = self::get_providers();
 
-				foreach ( $roles as $role ) {
+				foreach ( array_keys( $new_roles ) as $role ) {
 					self::$all_providers_for_roles[ $role ] = array();
 					foreach ( $providers as $provider ) {
 						if ( Backup_Codes::METHOD_NAME === $provider ) {
@@ -512,6 +515,8 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\Settings' ) ) {
 				 * add their own providers (such as text message or Clef).
 				 *
 				 * @param array $provider array if available options.
+				 *
+				 * @since 4.3.0
 				 */
 				$translated = apply_filters( WP_2FA_PREFIX . 'providers_translated_names', self::$all_providers_names_translated );
 				if ( ! \is_array( $translated ) ) {
@@ -546,6 +551,8 @@ if ( ! class_exists( '\WP2FA\Admin\Controllers\Settings' ) ) {
 				 * add their own providers (such as text message or Clef).
 				 *
 				 * @param array $provider array if available options.
+				 *
+				 * @since 4.3.0
 				 */
 				$providers = apply_filters( WP_2FA_PREFIX . 'providers', self::$all_providers );
 

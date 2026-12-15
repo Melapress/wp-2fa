@@ -22,11 +22,15 @@ use WP2FA\Admin\Wizard_Integration;
 if ( ! class_exists( '\WP2FA\Shortcodes\Shortcodes' ) ) {
 	/**
 	 * Class for rendering shortcodes.
+	 *
+	 * @since 4.3.0
 	 */
 	class Shortcodes {
 
 		/**
 		 * Constructor.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function init() {
 			\add_shortcode( 'wp-2fa-setup-form', array( __CLASS__, 'user_setup_2fa_form' ) );
@@ -74,6 +78,9 @@ if ( ! class_exists( '\WP2FA\Shortcodes\Shortcodes' ) ) {
 		 * @param array $atts - Array with the attributes passed to shortcode.
 		 *
 		 * @return string
+		 *
+		 * @since 4.3.0
+		 * @since 4.4.0 Render the setup form when the notice component is unavailable.
 		 */
 		public static function user_setup_2fa_form( $atts ) {
 			$atts = \shortcode_atts(
@@ -114,7 +121,9 @@ if ( ! class_exists( '\WP2FA\Shortcodes\Shortcodes' ) ) {
 				ob_start();
 				echo self::get_notification_style(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 				echo '<div class="wp-2fa-shortcode-wrapper">';
-				User_Notices::user_setup_2fa_nag( 'output_shortcode' );
+				if ( \class_exists( User_Notices::class, false ) ) {
+					User_Notices::user_setup_2fa_nag( 'output_shortcode' );
+				}
 				Wizard_Integration::render_profile_section_frontend( $user, $additional_args );
 				echo '</div>';
 				$content = ob_get_contents();
@@ -170,8 +179,15 @@ if ( ! class_exists( '\WP2FA\Shortcodes\Shortcodes' ) ) {
 		 * @param array $atts - Array with the attributes passed to shortcode.
 		 *
 		 * @return string
+		 *
+		 * @since 4.3.0
+		 * @since 4.4.0 Skip the notice when its component is unavailable during an upgrade.
 		 */
 		public static function user_setup_2fa_notice( $atts ) {
+			if ( ! \class_exists( User_Notices::class, false ) ) {
+				return '';
+			}
+
 			$atts = \shortcode_atts(
 				array(
 					'configure_2fa_url' => '',
@@ -179,14 +195,12 @@ if ( ! class_exists( '\WP2FA\Shortcodes\Shortcodes' ) ) {
 				$atts
 			);
 
-			$configure_2fa_url = \esc_url_raw( $atts['configure_2fa_url'] );
-
 			// TODO: is that really necessary?
 			User_Notices::init();
 
 			if ( ! is_admin() && is_user_logged_in() ) {
 				ob_start();
-				User_Notices::user_setup_2fa_nag( 'output_shortcode', $configure_2fa_url );
+				User_Notices::user_setup_2fa_nag( 'output_shortcode', (string) $atts['configure_2fa_url'] );
 				$nag = ob_get_contents();
 				ob_end_clean();
 

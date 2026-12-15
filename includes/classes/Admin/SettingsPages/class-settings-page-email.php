@@ -31,6 +31,13 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Email' ) ) {
 	class Settings_Page_Email {
 
 		/**
+		 * Settings notice code for a blank template field reverting to its default.
+		 *
+		 * @since 4.4.0
+		 */
+		private const DEFAULT_TEMPLATE_NOTICE = 'email_template_used_default';
+
+		/**
 		 * Render the settings
 		 *
 		 * @return void
@@ -54,6 +61,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Email' ) ) {
 		 * @return void
 		 *
 		 * @since 2.0.0
+		 * @since 4.4.0 Show when blank template fields use their default content.
 		 */
 		public static function update_wp2fa_network_options() {
 			if ( ! \current_user_can( 'manage_options' ) ) {
@@ -81,7 +89,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Email' ) ) {
 				Settings_Utils::update_option( WP_2FA_EMAIL_SETTINGS_NAME, $options );
 			}
 
-			Settings_Page::set_network_admin_notice( 'success' );
+			$messages = \array_column( \get_settings_errors( WP_2FA_EMAIL_SETTINGS_NAME ), 'message', 'code' );
+			Settings_Page::set_network_admin_notice( 'success', $messages[ self::DEFAULT_TEMPLATE_NOTICE ] ?? '' );
 			// redirect back to our options page.
 			\wp_safe_redirect(
 				\add_query_arg(
@@ -249,6 +258,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Email' ) ) {
 		 * Validate email templates before saving
 		 *
 		 * @since 2.0.0
+		 * @since 4.4.0 Unset blank submitted template fields so they use defaults.
 		 */
 		public static function validate_and_sanitize() {
 
@@ -257,7 +267,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Email' ) ) {
 				return Settings_Utils::get_option( WP_2FA_EMAIL_SETTINGS_NAME, array() );
 			}
 
-			Debugging::log( 'The following settings will be processed (E-mail): ' . "\n" . wp_json_encode( $_POST ) );
+			Debugging::log( 'Validating WP 2FA E-mail settings.' );
 
 			if ( empty( $_POST ) || ! isset( $_POST['_wpnonce'] ) || empty( $_POST['_wpnonce'] ) || ! \wp_verify_nonce( $_POST['_wpnonce'], WP_2FA_PREFIX . 'email_settings-options' ) && ! \wp_verify_nonce( $_POST['_wpnonce'], WP_2FA_PREFIX . 'settings-options' ) || ! \wp_verify_nonce( $_POST['_wpnonce'], WP_2FA_PREFIX . 'email_settings-options' ) && ! \wp_verify_nonce( $_POST['_wpnonce'], WP_2FA_PREFIX . 'settings-options' ) ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 				die( \esc_html__( 'Nonce verification failed.', 'wp-2fa' ) );
@@ -334,8 +344,11 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Email' ) ) {
 			$existing = Settings_Utils::get_option( WP_2FA_EMAIL_SETTINGS_NAME, array() );
 			$output   = \array_merge( \is_array( $existing ) ? $existing : array(), $output );
 			$output   = \apply_filters( WP_2FA_PREFIX . 'filter_output_email_template_content', $output );
+			if ( \is_array( $output ) ) {
+				$output = self::remove_blank_template_fields( $output );
+			}
 
-			Debugging::log( 'The following settings are being saved (E-mail): ' . "\n" . \wp_json_encode( $output ) );
+			Debugging::log( 'Prepared WP 2FA E-mail settings.' );
 
 			// Remove duplicates from settings errors. We do this as this sanitization callback is actually fired twice, so we end up with duplicates when saving the settings for the FIRST TIME only. The issue is not present once the settings are in the DB as the sanitization wont fire again. For details on this core issue - https://core.trac.wordpress.org/ticket/21989.
 			global $wp_settings_errors;
@@ -425,11 +438,16 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Email' ) ) {
 		}
 
 		/**
-		 * Validate email templates before saving
+		 * Validate email templates before saving from the new settings screen.
+		 *
+		 * @param bool $merge_existing Whether to include stored options in the returned settings.
+		 *
+		 * @return array|null Sanitized settings.
 		 *
 		 * @since 3.1.1.2
+		 * @since 4.4.0 Support merging stored settings before unsetting blank submitted template fields.
 		 */
-		public static function validate_and_sanitize_new() {
+		public static function validate_and_sanitize_new( bool $merge_existing = false ) {
 
 			// Bail if user doesn't have permissions to be here.
 			if ( ! Settings_Page::can_manage_settings() ) {
@@ -505,6 +523,22 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Email' ) ) {
 			 * @since 2.0.0
 			 */
 			$output = \apply_filters( WP_2FA_PREFIX . 'filter_output_email_template_content', $output );
+			if ( \is_array( $output ) ) {
+				if ( $merge_existing ) {
+					// The settings script sends an explicit empty value for a rendered, unchecked toggle.
+					foreach ( array( 'send_account_locked_email', 'send_account_unlocked_email', 'send_login_code_email', 'send_not_setup_2fa_email' ) as $toggle ) {
+						if ( ! \array_key_exists( $toggle, $_POST ) ) {
+							unset( $output[ $toggle ] );
+						}
+					}
+
+					$existing = Settings_Utils::get_option( WP_2FA_EMAIL_SETTINGS_NAME );
+					if ( \is_array( $existing ) ) {
+						$output = \array_merge( $existing, $output );
+					}
+				}
+				$output = self::remove_blank_template_fields( $output );
+			}
 
 			// Remove duplicates from settings errors. We do this as this sanitization callback is actually fired twice, so we end up with duplicates when saving the settings for the FIRST TIME only. The issue is not present once the settings are in the DB as the sanitization wont fire again. For details on this core issue - https://core.trac.wordpress.org/ticket/21989.
 			global $wp_settings_errors;
@@ -518,6 +552,37 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_Email' ) ) {
 			} else {
 				return;
 			}
+		}
+
+		/**
+		 * Remove blank submitted email template overrides, including those added by providers.
+		 *
+		 * @param array $output The sanitized email settings.
+		 *
+		 * @return array Email settings with blank submitted template fields cleared.
+		 *
+		 * @since 4.4.0
+		 */
+		private static function remove_blank_template_fields( array $output ): array {
+			$used_default = false;
+			foreach ( $output as $name => $value ) {
+				if ( isset( $_POST[ $name ] ) && \is_string( $name ) && \is_string( $value )
+					&& 1 === \preg_match( '/_email_(?:subject|body)\z/', $name ) && Email_Templates::is_blank( $value ) ) {
+					unset( $output[ $name ] );
+					$used_default = true;
+				}
+			}
+
+			if ( $used_default ) {
+				\add_settings_error(
+					WP_2FA_EMAIL_SETTINGS_NAME,
+					self::DEFAULT_TEMPLATE_NOTICE,
+					\esc_html__( 'Blank email template fields will use their default content.', 'wp-2fa' ),
+					'warning'
+				);
+			}
+
+			return $output;
 		}
 
 		/**

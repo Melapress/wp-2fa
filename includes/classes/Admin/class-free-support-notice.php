@@ -34,6 +34,8 @@ if ( ! class_exists( '\WP2FA\Admin\Free_Support_Notice' ) ) {
 		 * Option name for dismiss state.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		private const DISMISS_OPTION = 'wp_2fa_free_support_notice_dismissed';
 
@@ -41,6 +43,8 @@ if ( ! class_exists( '\WP2FA\Admin\Free_Support_Notice' ) ) {
 		 * Initialize hooks.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function init() {
 			// Only for free users.
@@ -67,6 +71,8 @@ if ( ! class_exists( '\WP2FA\Admin\Free_Support_Notice' ) ) {
 		 * AJAX handler to dismiss the banner.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function ajax_dismiss() {
 			$nonce = isset( $_POST['nonce'] ) ? \sanitize_text_field( \wp_unslash( $_POST['nonce'] ) ) : '';
@@ -84,6 +90,8 @@ if ( ! class_exists( '\WP2FA\Admin\Free_Support_Notice' ) ) {
 		 * Renders the banner on plugin admin pages.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function render_banner() {
 			if ( ! \current_user_can( 'manage_options' ) ) {

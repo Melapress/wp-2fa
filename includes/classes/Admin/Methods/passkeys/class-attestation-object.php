@@ -232,7 +232,7 @@ if ( ! class_exists( '\WP2FA\Methods\Passkeys\Attestation_Object' ) ) {
 		/**
 		 * Returns the key certificate in PEM format
 		 *
-		 * @return string
+		 * @return string|null The certificate, or null if the format has no certificate.
 		 *
 		 * @since 3.0.0
 		 */

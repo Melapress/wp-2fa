@@ -59,6 +59,8 @@ if ( ! class_exists( '\WP2FA\Admin\Wizard_Integration' ) ) {
 		 * Script handle for the wizard core.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		const SCRIPT_HANDLE = 'wp2fa-setup-wizard';
 
@@ -66,6 +68,8 @@ if ( ! class_exists( '\WP2FA\Admin\Wizard_Integration' ) ) {
 		 * Registers hooks.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function init(): void {
 			\add_action( 'show_user_profile', array( __CLASS__, 'render_profile_section' ), 25 );
@@ -79,6 +83,8 @@ if ( ! class_exists( '\WP2FA\Admin\Wizard_Integration' ) ) {
 		 * Decide whether to load assets on the current screen.
 		 *
 		 * @return bool
+		 *
+		 * @since 4.3.0
 		 */
 		private static function is_profile_page(): bool {
 			$screen = \function_exists( 'get_current_screen' ) ? \get_current_screen() : null;
@@ -93,6 +99,8 @@ if ( ! class_exists( '\WP2FA\Admin\Wizard_Integration' ) ) {
 		 * Enqueue CSS and JS on user profile pages.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function enqueue_assets(): void {
 			if ( ! self::is_profile_page() ) {
@@ -173,6 +181,8 @@ if ( ! class_exists( '\WP2FA\Admin\Wizard_Integration' ) ) {
 		 *                               redirect_after attribute. Must be on this site.
 		 *
 		 * @return array<string,mixed>
+		 *
+		 * @since 4.3.0
 		 */
 		private static function get_localized_data( string $redirect_after = '' ): array {
 			// $user = self::get_target_user();
@@ -293,9 +303,10 @@ if ( ! class_exists( '\WP2FA\Admin\Wizard_Integration' ) ) {
 			if ( $own_profile && ! empty( $enabled_methods['totp'] ) && class_exists( '\WP2FA\Methods\TOTP' ) ) {
 				User_Helper::set_user( \wp_get_current_user() );
 				// A key for setting up - never the one in use. See TOTP::get_setup_key().
+				$setup_key = TOTP::get_setup_key_decrypted();
 				$totp_data = array(
-					'qrCodeUrl' => TOTP::get_qr_code( TOTP::get_setup_key() ),
-					'totpKey'   => TOTP::get_setup_key_decrypted(),
+					'qrCodeUrl' => '' === $setup_key ? '' : TOTP::get_qr_code( $setup_key ),
+					'totpKey'   => $setup_key,
 				);
 			}
 
@@ -550,6 +561,8 @@ if ( ! class_exists( '\WP2FA\Admin\Wizard_Integration' ) ) {
 		 * Translatable strings for the JS wizard.
 		 *
 		 * @return array<string,string>
+		 *
+		 * @since 4.3.0
 		 */
 		private static function get_i18n_strings(): array {
 			$strings = array(
@@ -691,6 +704,8 @@ if ( ! class_exists( '\WP2FA\Admin\Wizard_Integration' ) ) {
 		 * Get the user being viewed/edited.
 		 *
 		 * @return \WP_User
+		 *
+		 * @since 4.3.0
 		 */
 		private static function get_target_user(): \WP_User {
 			if ( isset( $_GET['user_id'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
@@ -783,6 +798,8 @@ if ( ! class_exists( '\WP2FA\Admin\Wizard_Integration' ) ) {
 		 * @param \WP_User $user The user whose profile is being displayed.
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function render_profile_section( $user ): void {
 			$role            = User_Helper::get_user_role( $user );
@@ -805,6 +822,8 @@ if ( ! class_exists( '\WP2FA\Admin\Wizard_Integration' ) ) {
 		 * @param array    $additional_args  Extra arguments (show_preamble, options, etc.).
 		 *
 		 * @return void
+		 *
+		 * @since 4.3.0
 		 */
 		public static function render_profile_section_frontend( \WP_User $user, array $additional_args = array() ): void {
 			// Enqueue frontend-specific assets.

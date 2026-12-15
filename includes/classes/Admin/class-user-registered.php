@@ -17,6 +17,8 @@ use WP2FA\Admin\Helpers\User_Helper;
 if ( ! class_exists( '\WP2FA\Admin\User_Registered' ) ) {
 	/**
 	 * User_Profile - Class for handling user things such as profile settings and admin list views.
+	 *
+	 * @since 4.3.0
 	 */
 	class User_Registered {
 

@@ -27,6 +27,8 @@ if ( ! class_exists( '\WP2FA\Admin\Methods\Traits\WhiteLabel' ) ) {
 		 * @param array $default_settings - The array with default settings.
 		 *
 		 * @return array
+		 *
+		 * @since 4.3.0
 		 */
 		public static function add_whitelabel_settings( array $default_settings ): array {
 			// To be implemented in the using class.
@@ -37,6 +39,8 @@ if ( ! class_exists( '\WP2FA\Admin\Methods\Traits\WhiteLabel' ) ) {
 		 * Returns white label option labels.
 		 *
 		 * @return array
+		 *
+		 * @since 4.3.0
 		 */
 		public static function white_label_option_labels(): array {
 			// To be implemented in the using class.

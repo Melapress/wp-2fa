@@ -67,6 +67,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Text domain used for translations.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const TEXT_DOMAIN = 'wp-2fa';
 
@@ -74,6 +76,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Human-readable plugin name (used in admin notices).
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const PLUGIN_NAME = 'WP 2FA Premium';
 
@@ -81,6 +85,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Pricing page URL template.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const PRICING_URL = 'https://melapress.com/wordpress-2fa/pricing/?&utm_source=plugin&utm_medium=wp2fa&utm_campaign=edd_pricing';
 
@@ -89,6 +95,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Set to empty string if not applicable.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		// 2FA embeds its menu icon as a base64 SVG directly in add_menu_page(), so
 		// there is no separate admin_head style callback to register. The license
@@ -99,6 +107,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Admin menu icon render callback method.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const MENU_ICON_METHOD = 'render_menu_icon_styles';
 
@@ -106,6 +116,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Human-readable menu title for the top-level admin menu.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const MENU_TITLE = 'WP 2FA';
 
@@ -114,6 +126,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Must be unique per plugin and URL-safe (lowercase, no spaces).
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const SLUG_PREFIX = 'wp2fa';
 
@@ -121,6 +135,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Freemius plugin ID.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const FREEMIUS_PLUGIN_ID = '8257';
 
@@ -128,6 +144,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Freemius internal slug (underscored).
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const FREEMIUS_INTERNAL_SLUG = 'wp_2fa';
 
@@ -135,6 +153,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Freemius external slug (hyphenated).
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const FREEMIUS_SLUG = 'wp-2fa';
 
@@ -142,6 +162,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Freemius public key.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const FREEMIUS_PUBLIC_KEY = 'pk_b8cc4c0bbe2df3365f23c225a7889';
 
@@ -149,6 +171,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Freemius premium status option name.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const FREEMIUS_PREMIUM_OPTION = 'fs_wp2fap';
 
@@ -156,6 +180,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Plugin icon path (relative to plugin root) for Freemius.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const PLUGIN_ICON_PATH = 'dist/images/wp-2fa-white-icon20x28.svg';
 
@@ -163,6 +189,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * External pricing page URL for Freemius redirect.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const FREEMIUS_PRICING_URL = 'https://melapress.com/wordpress-2fa/pricing/?&utm_source=plugin&utm_medium=wp2fa&utm_campaign=priciing_url';
 
@@ -170,6 +198,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * External pricing page redirect URL (used in Freemius redirect handler).
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const FREEMIUS_PRICING_REDIRECT_URL = 'https://melapress.com/wordpress-2fa/pricing/?&utm_source=plugin&utm_medium=wp2fa&utm_campaign=redirect_to_external_price_page';
 
@@ -177,6 +207,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Freemius connect message URL for the opt-in message.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const FREEMIUS_OPTIN_URL = 'https://melapress.com/wordpress-2fa/?&utm_source=plugin&utm_medium=wp2fa&utm_campaign=optin_message';
 
@@ -190,6 +222,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Absolute path to the main plugin file.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const PLUGIN_FILE = WP_2FA_FILE;
 
@@ -197,6 +231,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Absolute path to the plugin directory (with trailing slash).
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const PLUGIN_PATH = WP_2FA_PATH;
 
@@ -204,6 +240,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * URL to the plugin directory (with trailing slash).
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const PLUGIN_URL = WP_2FA_URL;
 
@@ -211,6 +249,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Current plugin version string.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const PLUGIN_VERSION = WP_2FA_VERSION;
 
@@ -218,6 +258,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Plugin basename (e.g. 'wp-2fa-premium/wp-2fa.php').
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		// 2FA defines WP_2FA_BASE (not ..._BASENAME) as plugin_basename( __FILE__ ).
 		public const PLUGIN_BASENAME = WP_2FA_BASE;
@@ -226,6 +268,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Plugin directory slug (folder name).
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const PLUGIN_SLUG = 'wp-2fa-premium';
 
@@ -233,6 +277,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Admin menu slug (top-level page).
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		// Sourced from the class that actually registers the top-level menu, so the
 		// license submenu cannot drift away from it.
@@ -248,6 +294,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Option name for storing the preferred licensing provider.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const PROVIDER_OPTION = 'wp2fa_licensing_provider';
 
@@ -255,6 +303,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Query-string parameter for switching providers.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const SWITCH_PROVIDER_PARAM = 'wp2fa_switch_provider';
 
@@ -262,6 +312,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Nonce action for unified license AJAX requests.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const UNIFIED_NONCE_ACTION = 'wp2fa_unified_license';
 
@@ -269,6 +321,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Script handle for the unified license JS.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const UNIFIED_SCRIPT_HANDLE = 'wp2fa-unified-licensing';
 
@@ -276,6 +330,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Page slug for the unified license submenu page.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const UNIFIED_LICENSE_PAGE_SLUG = 'wp2fa-license';
 
@@ -283,6 +339,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * AJAX action: unified license activation.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const UNIFIED_AJAX_ACTIVATE = 'wp2fa_unified_activate_license';
 
@@ -290,6 +348,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * AJAX action: unified license deactivation.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const UNIFIED_AJAX_DEACTIVATE = 'wp2fa_unified_deactivate_license';
 
@@ -297,6 +357,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * AJAX action: unified license sync.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const UNIFIED_AJAX_SYNC = 'wp2fa_unified_sync_license';
 
@@ -304,6 +366,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * AJAX action: unified license change (EDD only).
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const UNIFIED_AJAX_CHANGE = 'wp2fa_unified_change_license';
 
@@ -311,6 +375,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Fallback pricing URL (used when no provider is available).
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const FALLBACK_PRICING_URL = 'https://melapress.com/wordpress-2fa/pricing/?utm_source=plugin&utm_medium=wp2fa&utm_campaign=upgrade_pricing_fallback';
 
@@ -318,6 +384,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Fallback account URL (used when no provider is available).
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const FALLBACK_ACCOUNT_URL = 'https://melapress.com/account/?utm_source=plugin&utm_medium=wp2fa&utm_campaign=account_fallback';
 
@@ -331,6 +399,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Network option for storing per-site activation data.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const NETWORK_ACTIVATIONS_OPTION = 'wp2fa_edd_network_activations';
 
@@ -338,6 +408,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Transient name for tracking batch activation progress.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const NETWORK_PROGRESS_TRANSIENT = 'wp2fa_edd_activation_progress';
 
@@ -345,6 +417,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Network option flag for failed subsite activation (insufficient slots).
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const NETWORK_ACTIVATION_FAILED_FLAG = 'wp2fa_edd_subsite_activation_failed';
 
@@ -358,6 +432,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * Disclaimer text shown in Freemius opt-in messages.
 		 *
 		 * @var string
+		 *
+		 * @since 4.3.0
 		 */
 		public const OPTIN_DISCLAIMER = 'NO LOGIN SECURITY DATA IS SENT BACK TO OUR SERVERS.';
 
@@ -1072,6 +1148,8 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		 * License changes affect the entire network on multisite.
 		 *
 		 * @return bool
+		 *
+		 * @since 4.3.0
 		 */
 		public static function can_manage_license(): bool {
 			return \current_user_can( \is_multisite() ? 'manage_network_options' : 'manage_options' );
@@ -1348,6 +1426,34 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 		}
 
 		/**
+		 * Get the license key posted by the license form.
+		 *
+		 * Freemius keys contain special characters like "%", "<", "&" and "+".
+		 * sanitize_text_field() removes "%" followed by two hex characters and
+		 * anything that looks like a tag, so a valid key would reach the provider
+		 * shortened. The key is validated instead and returned unchanged. Only
+		 * printable ASCII characters without spaces are allowed.
+		 *
+		 * @return string $license_key - The posted license key, or an empty string when it is missing or not valid.
+		 *
+		 * @since 4.4.0
+		 */
+		private static function get_posted_license_key(): string {
+			if ( ! isset( $_POST['license_key'] ) || ! is_string( $_POST['license_key'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce is checked by the AJAX handlers that call this method.
+				return '';
+			}
+
+			// The key is validated below and never changed, sanitizing would break valid Freemius keys. It is only output escaped.
+			$license_key = trim( \wp_unslash( $_POST['license_key'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+
+			if ( 1 !== preg_match( '/^[\x21-\x7E]{1,255}$/', $license_key ) ) {
+				return '';
+			}
+
+			return $license_key;
+		}
+
+		/**
 		 * Unified AJAX handler for license activation.
 		 *
 		 * Detects key type (Freemius sk_ prefix vs EDD) and routes
@@ -1363,7 +1469,7 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 				\wp_send_json_error( array( 'message' => \__( 'Permission denied.', 'wp-2fa' ) ) );
 			}
 
-			$license_key = isset( $_POST['license_key'] ) ? \sanitize_text_field( \wp_unslash( $_POST['license_key'] ) ) : '';
+			$license_key = self::get_posted_license_key();
 
 			if ( empty( $license_key ) ) {
 				\wp_send_json_error( array( 'message' => \__( 'License key is required.', 'wp-2fa' ) ) );
@@ -1589,7 +1695,7 @@ if ( ! class_exists( '\WP2FA\Licensing\Licensing_Factory' ) ) {
 				\wp_send_json_error( array( 'message' => \__( 'License change is not supported for this provider.', 'wp-2fa' ) ) );
 			}
 
-			$new_key = isset( $_POST['license_key'] ) ? \sanitize_text_field( \wp_unslash( $_POST['license_key'] ) ) : '';
+			$new_key = self::get_posted_license_key();
 
 			if ( empty( $new_key ) ) {
 				\wp_send_json_error( array( 'message' => \__( 'License key is required.', 'wp-2fa' ) ) );

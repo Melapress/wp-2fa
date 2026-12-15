@@ -30,21 +30,29 @@ if ( ! class_exists( '\WP2FA\Admin\Helpers\MLS_Cross_Sell' ) ) {
 
 		/**
 		 * Plugin file, relative to the plugins directory.
+		 *
+		 * @since 4.3.0
 		 */
 		public const PLUGIN_FILE = 'melapress-login-security/melapress-login-security.php';
 
 		/**
 		 * Slug the plugin is published under on wordpress.org.
+		 *
+		 * @since 4.3.0
 		 */
 		public const PLUGIN_SLUG = 'melapress-login-security';
 
 		/**
 		 * AJAX action that installs and activates it.
+		 *
+		 * @since 4.3.0
 		 */
 		public const AJAX_ACTION = 'wp2fa_install_mls';
 
 		/**
 		 * Nonce action guarding that request.
+		 *
+		 * @since 4.3.0
 		 */
 		public const NONCE_ACTION = 'wp2fa_install_mls';
 

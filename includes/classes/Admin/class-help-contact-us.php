@@ -20,6 +20,8 @@ if ( ! class_exists( '\WP2FA\Admin\Help_Contact_Us' ) ) {
 
 	/**
 	 * Handles contact us tab and content.
+	 *
+	 * @since 4.3.0
 	 */
 	class Help_Contact_Us {
 
@@ -320,6 +322,8 @@ if ( ! class_exists( '\WP2FA\Admin\Help_Contact_Us' ) ) {
 		 * as its for our use only.
 		 *
 		 * @return string
+		 *
+		 * @since 4.3.0
 		 */
 		public static function get_sysinfo() {
 			// System info.

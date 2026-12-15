@@ -8,6 +8,8 @@
 
 namespace WP2FA\Admin\SettingsPages;
 
+use WP2FA\Abilities\Abilities;
+use WP2FA\Admin\Settings_Builder;
 use WP2FA\WP2FA;
 use WP2FA\Admin\Settings_Page;
 use WP2FA\Utils\Settings_Utils;
@@ -21,6 +23,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_New' ) ) {
 	 * Class Settings_Page_New
 	 *
 	 * @package WP2FA\Admin\SettingsPages
+	 *
+	 * @since 4.3.0
 	 */
 	class Settings_Page_New {
 
@@ -40,14 +44,20 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_New' ) ) {
 			\add_action(
 				'admin_enqueue_scripts',
 				function ( $hook ) {
-					if ( 'wp-2fa_page_' . constant( __CLASS__ . '::PAGE_SLUG' ) === $hook ) {
+					$is_new_settings   = 'wp-2fa_page_' . self::PAGE_SLUG === $hook;
+					$is_classic_ai_mcp = 'wp-2fa_page_wp-2fa-settings' === $hook
+						&& 'ai-mcp' === ( $_GET['tab'] ?? '' ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Selects a stylesheet only.
+						&& Abilities::is_supported();
+					if ( $is_new_settings || $is_classic_ai_mcp ) {
 						\wp_enqueue_style(
 							'wp_2fa_settings_new_css',
 							WP_2FA_URL . 'includes/assets/css/' . \sanitize_file_name( 'settings' ) . '.css',
 							array(),
 							WP_2FA_VERSION
 						);
+					}
 
+					if ( $is_new_settings ) {
 						// Color picker (WP core).
 						\wp_enqueue_style( 'wp-color-picker' );
 						\wp_enqueue_script( 'wp-color-picker' );
@@ -136,6 +146,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_New' ) ) {
 
 		/**
 		 * Render the settings screen.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function render() {
 			if ( ! \current_user_can( 'manage_options' ) ) {
@@ -185,7 +197,11 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_New' ) ) {
 						<div id="wp-2fa-options-tab-<?php echo \esc_attr( $tab ); ?>" class="tabs-wrap">
 
 							<?php
-							include_once \WP_2FA_PATH . '/includes/classes/Admin/Settings/templates/' . $tab . '.php';
+							if ( 'ai-mcp' === $tab ) {
+								self::render_ai_mcp();
+							} else {
+								include_once \WP_2FA_PATH . '/includes/classes/Admin/Settings/templates/' . $tab . '.php';
+							}
 							?>
 
 						</div>
@@ -207,12 +223,47 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_New' ) ) {
 					?>
 				</div>
 
-				<?php include WP_2FA_PATH . 'includes/classes/Admin/Settings/templates/sidebar.php'; ?>
+				<?php
+				$wp2fa_abilities_sidebar = Abilities::is_supported();
+				include WP_2FA_PATH . 'includes/classes/Admin/Settings/templates/sidebar.php';
+				?>
 			</div>
 
 			<div class="save-footer">
 				<button type="button" class="button button-primary button-large js-save-settings-new"><?php \esc_html_e( 'Save settings', 'wp-2fa' ); ?></button>
 			</div>
+			</div>
+			<?php
+		}
+
+		/**
+		 * Render the AI MCP & API Access panel with the shared abilities controls.
+		 *
+		 * @return void
+		 * @since 4.4.0
+		 */
+		private static function render_ai_mcp(): void {
+			$title = \esc_html__( 'AI MCP & API Access', 'wp-2fa' );
+			?>
+			<div class="settings-page" id="ai-mcp-wrap">
+				<?php
+				Settings_Builder::build_option(
+					array(
+						'parent'       => \esc_html__( 'Settings', 'wp-2fa' ),
+						'type'         => 'breadcrumb',
+						'custom_class' => 'back-policies-settings-main-wrapper',
+						'default'      => $title,
+					)
+				);
+				Settings_Builder::build_option(
+					array(
+						'title' => $title,
+						'id'    => 'ai-mcp-tab',
+						'type'  => 'tab-title',
+					)
+				);
+				require \WP_2FA_PATH . 'includes/classes/Admin/Settings/templates/partials/abilities.php';
+				?>
 			</div>
 			<?php
 		}
@@ -229,6 +280,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_New' ) ) {
 		 * additional option groups can hook in and save themselves.
 		 *
 		 * @since 3.1.1.2
+		 * @since 4.4.0 Allow the email validator to remove stored template overrides.
 		 */
 		public static function ajax_save() {
 			// 1. Nonce check — must happen before any data access.
@@ -272,23 +324,7 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_New' ) ) {
 			}
 
 			if ( isset( $_POST['email_from_setting'] ) ) {
-				$options = Settings_Page_Email::validate_and_sanitize_new( \wp_unslash( $_POST ) );
-				// Missing toggles belong to tabs that were not submitted. The
-				// settings script sends an explicit empty value for a rendered,
-				// unchecked checkbox.
-				foreach ( array( 'send_account_locked_email', 'send_account_unlocked_email', 'send_login_code_email', 'send_not_setup_2fa_email' ) as $toggle ) {
-					if ( ! array_key_exists( $toggle, $_POST ) ) {
-						unset( $options[ $toggle ] );
-					}
-				}
-
-				// Merge with existing email settings to preserve keys not present
-				// in POST (e.g. SMS templates for non-enterprise plans).
-				$existing_email = Settings_Utils::get_option( WP_2FA_EMAIL_SETTINGS_NAME );
-				if ( \is_array( $existing_email ) && \is_array( $options ) ) {
-					$options = \array_merge( $existing_email, $options );
-				}
-
+				$options = Settings_Page_Email::validate_and_sanitize_new( true );
 				Settings_Utils::update_option( WP_2FA_EMAIL_SETTINGS_NAME, $options );
 			}
 
@@ -433,6 +469,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_New' ) ) {
 		 *
 		 * @param array $input Raw input array.
 		 * @return array Sanitized output array.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function validate_and_sanitize( $input ) {
 			if ( ! Settings_Page::can_manage_settings() ) {
@@ -453,6 +491,8 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_New' ) ) {
 
 		/**
 		 * Save network-level options (if used in multisite).
+		 *
+		 * @since 4.3.0
 		 */
 		public static function update_wp2fa_network_options() {
 			if ( ! \current_user_can( 'manage_options' ) ) {
@@ -554,11 +594,19 @@ if ( ! class_exists( '\WP2FA\Admin\SettingsPages\Settings_Page_New' ) ) {
 					'id'    => 'generic-settings',
 					'title' => \esc_html__( 'General settings', 'wp-2fa' ),
 				),
+				'ai-mcp'                 => array(
+					'id'    => 'ai-mcp',
+					'title' => \esc_html__( 'AI MCP & API Access', 'wp-2fa' ),
+				),
 				'advanced-settings'      => array(
 					'id'    => 'advanced-settings',
 					'title' => \esc_html__( 'Advanced settings', 'wp-2fa' ),
 				),
 			);
+
+			if ( ! Abilities::is_supported() ) {
+				unset( $settings_tabs['ai-mcp'] );
+			}
 
 
 			// $settings_tabs = \array_merge( $settings_tabs, self::register_white_labelling_settings( array() ) );

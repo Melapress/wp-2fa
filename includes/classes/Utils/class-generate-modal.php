@@ -37,6 +37,8 @@ if ( ! class_exists( '\WP2FA\Utils\Generate_Modal' ) ) {
 		 * @param  array  $modal_footer_buttons  The HTML content we want to show at the footer of the modal, usually buttons.
 		 * @param  string $should_modal_autoopen (Optional) if anything is passed we will open the modal automatically.
 		 * @param  string $max_width             (Optional) Max possible width of modal.
+		 *
+		 * @since 4.3.0
 		 */
 		public static function generate_modal( $modal_id, $modal_title, $modal_content, $modal_footer_buttons = array(), $should_modal_autoopen = '', $max_width = '' ) {
 
